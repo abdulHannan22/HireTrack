@@ -10,6 +10,8 @@ const Account = scoped(
   {
     watch: [String],
     lastScan: Date,
+    lastTick: Date,
+    testMode: Boolean,
     sender: String,
     token: String,
     state: String,

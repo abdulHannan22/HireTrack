@@ -3,14 +3,8 @@ const { z } = require("zod");
 const crypto = require("node:crypto");
 const { rateLimit } = require("express-rate-limit");
 const { Account, CV, Lead } = require("./models");
-const {
-  line,
-  contact,
-  records,
-  extract,
-  compose,
-  generate,
-} = require("./content");
+const { line, contact, records, extract, compose } = require("./content");
+const { generate, GeminiError } = require("./gemini");
 const mail = require("./mail");
 const router = express.Router();
 const id = z.string().regex(/^[a-f\d]{24}$/i);
@@ -29,7 +23,10 @@ router.use(
 router.get("/", async (req, res) => {
   const owner = req.userId;
   const [account, files, leads] = await Promise.all([
-    Account.findOne({ owner }, "sender paused watch lastScan"),
+    Account.findOne(
+      { owner },
+      "sender paused watch lastScan lastTick testMode next",
+    ),
     CV.find({ owner }, "label"),
     Lead.find({ owner }).sort({ createdAt: -1 }).lean(),
   ]);
@@ -43,14 +40,12 @@ router.get("/", async (req, res) => {
 });
 router.post("/connect", async (req, res) => {
   const state = crypto.randomBytes(32).toString("hex");
-  const url = mail
-    .oauth()
-    .generateAuthUrl({
-      scope: mail.scopes,
-      state,
-      access_type: "offline",
-      prompt: "consent",
-    });
+  const url = mail.oauth().generateAuthUrl({
+    scope: mail.scopes,
+    state,
+    access_type: "offline",
+    prompt: "consent",
+  });
   await Account.updateOne(
     { owner: req.userId },
     { $set: { state, expires: new Date(Date.now() + 600000) } },
@@ -273,7 +268,11 @@ router.post("/draft", async (req, res) => {
       },
     );
   }
-  res.json({ message: leads.length + " drafts prepared" });
+  res.json({
+    message:
+      leads.length +
+      " drafts prepared. Review the message below, select the draft and click Approve & queue.",
+  });
 });
 router.post("/approve", async (req, res) => {
   const owner = req.userId,
@@ -336,25 +335,23 @@ router.patch("/:id", async (req, res) => {
   res.sendStatus(204);
 });
 router.use((error, req, res, next) => {
+  if (error instanceof GeminiError)
+    return res.status(502).json({ message: error.message });
   if (
     error instanceof z.ZodError ||
     error.code?.startsWith?.("CSV_") ||
     error.status === 413
   )
-    return res
-      .status(400)
-      .json({
-        message: "Check the input format, required fields and file size.",
-      });
+    return res.status(400).json({
+      message: "Check the input format, required fields and file size.",
+    });
   if (error.code === 11000)
     return res
       .status(409)
       .json({ message: "That entry already exists. Choose a unique label." });
-  res
-    .status(502)
-    .json({
-      message:
-        "Operation failed. Check provider configuration, access and input. Refresh before retrying.",
-    });
+  res.status(502).json({
+    message:
+      "Operation failed. Check provider configuration, access and input. Refresh before retrying.",
+  });
 });
 module.exports = router;

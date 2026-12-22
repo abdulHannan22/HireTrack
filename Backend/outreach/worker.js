@@ -132,6 +132,15 @@ async function sweep() {
     token: { $exists: true },
   }).cursor()) {
     try {
+      await Account.updateOne(
+        { _id: account.id },
+        {
+          $set: {
+            lastTick: new Date(),
+            testMode: process.env.LOCAL_TEST_MODE === "true",
+          },
+        },
+      );
       await tick(account);
     } catch {
       await Account.updateOne(

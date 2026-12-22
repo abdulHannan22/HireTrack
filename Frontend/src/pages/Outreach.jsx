@@ -175,7 +175,10 @@ export default function Outreach() {
             <p>
               {account?.sender
                 ? (account.paused ? "Paused" : "Enabled") +
-                  " · Mon–Fri, 10 am–4 pm IST · up to 10 messages per day"
+                  (account.testMode && !account.paused
+                    ? " · Last worker check used local test mode (all hours)"
+                    : " · Mon–Fri, 10 am–4 pm IST") +
+                  " · up to 10 messages per day"
                 : "Send messages and check thread metadata for replies."}
             </p>
           </div>
@@ -193,6 +196,23 @@ export default function Outreach() {
             <button onClick={connect}>Connect Gmail</button>
           )}
         </header>
+        {account?.sender && !account.paused && (
+          <p>
+            {!account.lastTick ||
+            Date.now() - Date.parse(account.lastTick) > 150000
+              ? "No recent worker check. Run npm run worker in Backend, wait a minute and refresh."
+              : "Worker checked at " +
+                new Date(account.lastTick).toLocaleTimeString() +
+                "."}
+            {account.next &&
+              Date.parse(account.next) > Date.now() &&
+              " Next slot no earlier than " +
+                new Date(account.next).toLocaleString() +
+                "."}
+            {!leads.some((x) => x.status === "queued") &&
+              " No initial messages queued. Select a contact, create a draft, then select the reviewed draft and approve it."}
+          </p>
+        )}
         <p>
           Delivery requires a running worker. Pausing also stops reply checks.
           In-flight mail may finish.
@@ -330,6 +350,10 @@ export default function Outreach() {
         </details>
         <details>
           <summary>3 · Compose campaign</summary>
+          <p>
+            Select a contact below first. For a template draft, leave Gemini
+            unchecked.
+          </p>
           <form
             onSubmit={submit((v) => {
               if (
