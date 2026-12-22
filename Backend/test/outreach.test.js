@@ -1,0 +1,196 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
+const {
+  windowAt,
+  compose,
+  extract,
+  records,
+  contact,
+} = require("../outreach/content");
+const mail = require("../outreach/mail");
+test("weekday and IST boundaries", () => {
+  for (const [time, open] of [
+    ["22T04:29", false],
+    ["22T04:30", true],
+    ["22T10:30", false],
+    ["26T06:00", false],
+    ["27T06:00", false],
+  ])
+    assert.equal(windowAt(new Date("2026-12-" + time + ":00Z")).open, open);
+});
+test("quoted CSV, address validation and role inbox discovery", () => {
+  const lead = contact.parse(
+    records('Company,Email\n"Acme, India",HR@EXAMPLE.COM')[0],
+  );
+  assert.equal(lead.email, "hr@example.com");
+  assert.equal(lead.company, "Acme, India");
+  assert.equal(
+    contact.safeParse({ ...lead, email: "a@example.com\nb@example.com" })
+      .success,
+    false,
+  );
+  assert.deepEqual(
+    extract(
+      "support@company.org HR@EXAMPLE.COM hr@example.com myhr@example.com",
+    ),
+    ["hr@example.com"],
+  );
+  assert.equal(
+    compose(lead, { pitch: "hello", role: "Dev", signature: "Me" }).follow,
+    "",
+  );
+});
+test("tokens are bound to their owner", () => {
+  process.env.OUTREACH_KEY = randomBytes(32).toString("base64");
+  const value = mail.seal("test", "a");
+  assert.equal(mail.unseal(value, "a"), "test");
+  assert.throws(() => mail.unseal(value, "b"));
+});
+test("MIME has one recipient and attachment only on first message", async () => {
+  const lead = {
+    sender: "me@example.org",
+    email: "you@example.org",
+    body: "Hi",
+    subject: "Role",
+    follow: "Hello",
+    messageId: "<one@example.org>",
+  };
+  const pdf = Buffer.from("%PDF-1.4");
+  const render = async () =>
+    Buffer.from(
+      await mail.raw(lead, pdf, "<two@example.org>"),
+      "base64url",
+    ).toString();
+  assert.match(await render(), /filename=.?Resume.pdf/);
+  lead.sent = new Date();
+  const second = await render();
+  assert.match(second, /In-Reply-To: <one@example.org>/);
+  assert.doesNotMatch(second, /Resume.pdf/);
+});
+test(
+  "authenticated import, isolation, approval, atomic claims, reply suppression and one reminder",
+  { skip: !process.env.TEST_MONGO_URI },
+  async (t) => {
+    const db = require("mongoose");
+    const app = require("express")();
+    const jwt = require("jsonwebtoken");
+    const { Account, Lead, CV } = require("../outreach/models");
+    const { tick } = require("../outreach/worker");
+    await db.connect(process.env.TEST_MONGO_URI, {
+      dbName: "hiretrack_test_" + randomBytes(8).toString("hex"),
+      serverSelectionTimeoutMS: 4000,
+    });
+    t.after(async () => {
+      await db.connection.dropDatabase();
+      await db.disconnect();
+    });
+    await Promise.all([Account.init(), Lead.init(), CV.init()]);
+    process.env.JWT_SECRET = randomBytes(32).toString("hex");
+    const owner = new db.Types.ObjectId();
+    const sender = "owner@example.org";
+    const server = app
+      .use("/outreach", require("../outreach/routes"))
+      .listen(0, "127.0.0.1");
+    await require("node:events").once(server, "listening");
+    t.after(() => server.close());
+    async function request(path, body, who = owner) {
+      const r = await fetch(
+        "http://127.0.0.1:" + server.address().port + "/outreach" + path,
+        {
+          method: body ? "POST" : "GET",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization:
+              "Bearer " + jwt.sign({ userId: who }, process.env.JWT_SECRET),
+          },
+          body: body ? JSON.stringify(body) : undefined,
+        },
+      );
+      assert.ok(
+        r.ok,
+        path + " " + r.status + " " + (!r.ok ? await r.text() : ""),
+      );
+      return r.status === 204 ? null : r.json();
+    }
+    const rows = ["aa", "bb", "cc", "aa"].map((name) => ({
+      name,
+      company: "Test",
+      email: name + "@example.org",
+    }));
+    assert.match((await request("/import", { rows })).message, /3 added/);
+    assert.equal(
+      (await request("", null, new db.Types.ObjectId())).leads.length,
+      0,
+    );
+    await request("/resume", {
+      label: "test",
+      data: Buffer.from("%PDF-test").toString("base64"),
+    });
+    const { files, leads } = await request("");
+    assert.equal(files[0].pdf, undefined);
+    await request("/draft", {
+      ids: leads.map((l) => l._id),
+      cv: files[0]._id,
+      role: "Developer",
+      campaign: "Demo",
+      signature: "Candidate",
+      pitch: "My experience",
+      remind: true,
+      ai: false,
+    });
+    process.env.GOOGLE_CLIENT_ID = "test";
+    process.env.GOOGLE_CLIENT_SECRET = "test";
+    process.env.GOOGLE_REDIRECT_URI = "http://localhost:5173/outreach";
+    process.env.OUTREACH_KEY = randomBytes(32).toString("base64");
+    t.mock.method(mail, "exchange", async () => ({
+      sender,
+      token: "placeholder",
+    }));
+    const { state } = await request("/connect", {});
+    await request("/callback", { state, code: "test" });
+    assert.equal((await request("")).account.paused, true);
+    await request("/control", { action: "resume" });
+    const account = await Account.findOne({ owner });
+    assert.equal(account.paused, false);
+    const items = (await request("")).leads.map((l) => ({
+      id: l._id,
+      updatedAt: l.updatedAt,
+    }));
+    assert.match((await request("/approve", { items })).message, /3 queued/);
+    assert.match((await request("/approve", { items })).message, /0 queued/);
+    let sends = 0;
+    const users = {
+      messages: { send: async () => ({ data: { threadId: "t" + ++sends } }) },
+      threads: {
+        get: async ({ id }) => ({
+          data: { messages: [{ labelIds: [id === "t1" ? "INBOX" : "SENT"] }] },
+        }),
+      },
+    };
+    t.mock.method(mail, "client", () => users);
+    const at = (i) => new Date(Date.UTC(2030, 0, 7, 5, i * 31));
+    await Promise.all([tick(account, at(0)), tick(account, at(0))]);
+    assert.equal(sends, 1);
+    await tick(account, at(1));
+    await tick(account, at(2));
+    assert.equal(sends, 3);
+    assert.equal(await Lead.countDocuments({ status: "replied" }), 1);
+    const reply = await Lead.findOne({ status: "replied" });
+    await request("/board/" + reply.id, { status: "interview" });
+    await request("/board/" + reply.id, { status: "interview" });
+    assert.equal(
+      await require("../schema/Application").countDocuments({ user_id: owner }),
+      1,
+    );
+    const later = (i) => new Date(+at(i) + 7 * 86400000);
+    await tick(account, later(2));
+    assert.equal(sends, 4);
+    users.messages.send = async () => {
+      throw Error("timeout");
+    };
+    await tick(account, later(3));
+    assert.equal(await Lead.countDocuments({ status: "uncertain" }), 1);
+    assert.equal((await Account.findOne({ owner })).paused, true);
+  },
+);

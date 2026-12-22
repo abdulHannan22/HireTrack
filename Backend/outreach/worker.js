@@ -1,0 +1,171 @@
+require("dotenv").config();
+const mongoose = require("mongoose");
+const { randomUUID } = require("node:crypto");
+const { Queue, Worker } = require("bullmq");
+const Redis = require("ioredis");
+const { Account, CV, Lead } = require("./models");
+const mail = require("./mail");
+const { windowAt } = require("./content");
+const week = 7 * 86400000;
+async function check(lead, users, now) {
+  const received = await mail.activity(users, lead);
+  await Lead.updateOne(
+    { _id: lead._id, status: lead.status },
+    {
+      $set: {
+        checked: now,
+        ...(received ? { status: "replied", replied: now } : {}),
+      },
+    },
+  );
+  return received;
+}
+async function tick(account, now = new Date()) {
+  const { owner, sender } = account;
+  const users = mail.client(account);
+  const match = { owner, sender };
+  const recent = await Lead.find({
+    ...match,
+    status: { $in: ["sent", "followed"] },
+    sent: { $gte: new Date(+now - 4 * week) },
+    $or: [{ checked: null }, { checked: { $lt: new Date(+now - 900000) } }],
+  })
+    .sort({ checked: 1 })
+    .limit(5);
+  for (const lead of recent) await check(lead, users, now);
+  const { day, open } = windowAt(now);
+  if (!open) return;
+  const active = { ...match, paused: false, token: account.token };
+  await Account.updateOne(
+    { ...active, day: { $ne: day } },
+    { $set: { day, count: 0 } },
+  );
+  const lead = await Lead.findOne({
+    ...match,
+    due: { $lte: now },
+    $or: [{ status: "queued" }, { status: "sent", follow: { $gt: "" } }],
+  }).sort({ due: 1 });
+  if (!lead) return;
+  if (lead.sent && (await check(lead, users, now))) return;
+  const file = lead.sent
+    ? null
+    : await CV.findOne({ _id: lead.cv, owner }).select("+pdf");
+  if (!lead.sent && !file) {
+    await Lead.updateOne(
+      { _id: lead.id, status: "queued" },
+      { $set: { status: "draft" } },
+    );
+    return;
+  }
+  const messageId = "<" + randomUUID() + "@" + sender.split("@")[1] + ">";
+  const raw = await mail.raw(lead, file?.pdf, messageId);
+  // Reserve the daily slot and approved version before making an irreversible request.
+  const slot = await Account.findOneAndUpdate(
+    {
+      ...active,
+      day,
+      count: { $lt: 10 },
+      $or: [{ next: null }, { next: { $lte: now } }],
+    },
+    { $inc: { count: 1 }, $set: { next: new Date(+now + 1800000) } },
+  );
+  if (!slot) return;
+  const claimed = await Lead.findOneAndUpdate(
+    {
+      ...match,
+      _id: lead.id,
+      status: lead.status,
+      due: lead.due,
+      body: lead.body,
+      follow: lead.follow,
+      subject: lead.subject,
+      cv: lead.cv,
+    },
+    { $set: { status: "sending" } },
+  );
+  if (!claimed) return;
+  try {
+    const { data } = await users.messages.send(
+      {
+        userId: "me",
+        requestBody: { raw, ...(lead.sent ? { threadId: lead.thread } : {}) },
+      },
+      { retry: false, timeout: 30000 },
+    );
+    if (!data.threadId) throw Error("Missing thread");
+    const result = lead.sent
+      ? { status: "followed", followed: now }
+      : {
+          status: "sent",
+          sent: now,
+          messageId,
+          thread: data.threadId,
+          due: new Date(+now + week),
+        };
+    await Lead.updateOne({ _id: lead.id, status: "sending" }, { $set: result });
+  } catch {
+    await Lead.updateOne(
+      { _id: lead.id, status: "sending" },
+      { $set: { status: "uncertain" } },
+    );
+    await Account.updateOne(active, { $set: { paused: true } });
+  }
+}
+async function sweep() {
+  const stale = {
+    lastScan: { $not: { $gte: new Date(Date.now() - 86400000) } },
+    "watch.0": { $exists: true },
+  };
+  for await (const entry of Account.find(stale).cursor()) {
+    const claimed = await Account.findOneAndUpdate(
+      { _id: entry.id, ...stale },
+      { $set: { lastScan: new Date() } },
+    );
+    if (claimed) await require("./discovery").scan(claimed);
+  }
+  await Lead.updateMany(
+    { status: "sending", updatedAt: { $lt: new Date(Date.now() - 600000) } },
+    { $set: { status: "uncertain" } },
+  );
+  for await (const account of Account.find({
+    paused: false,
+    token: { $exists: true },
+  }).cursor()) {
+    try {
+      await tick(account);
+    } catch {
+      await Account.updateOne(
+        { _id: account.id, token: account.token },
+        { $set: { paused: true } },
+      );
+      console.error(
+        "Outreach paused after provider or database error",
+        account.id,
+      );
+    }
+  }
+}
+async function start() {
+  if (process.env.OUTREACH_ENABLED !== "true" || !process.env.REDIS_URL)
+    throw Error("Configure Redis and explicitly enable delivery");
+  await mongoose.connect(process.env.MONGO_URI);
+  await Promise.all([Account.init(), CV.init(), Lead.init()]);
+  const connection = new Redis(process.env.REDIS_URL, {
+    maxRetriesPerRequest: null,
+  });
+  const queue = new Queue("hiretrack-outreach", { connection });
+  await queue.upsertJobScheduler(
+    "minute",
+    { every: 60000 },
+    { name: "sweep", opts: { removeOnComplete: 20, removeOnFail: 20 } },
+  );
+  const worker = new Worker(queue.name, sweep, { connection });
+  worker.on("error", () => console.error("Worker connection error"));
+  console.log("Outreach worker ready");
+}
+if (require.main === module)
+  start().catch(() => {
+    console.error("Check worker configuration and services");
+    process.exit(1);
+  });
+module.exports = { tick, sweep };

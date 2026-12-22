@@ -11,6 +11,7 @@ const applicationRoutes = require("./routes/applications");
 const app = express();
 
 app.use(cors({ origin: process.env.CLIENT_URL || "*" }));
+app.use("/outreach", require("./outreach/routes"));
 app.use(express.json());
 
 mongoose
