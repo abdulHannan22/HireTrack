@@ -41,3 +41,9 @@ test("empty response is reported", async (t) => {
   t.mock.method(global, "fetch", async () => Response.json({ candidates: [] }));
   await assert.rejects(generate({}), /no text/);
 });
+test("distinguish a generation timeout from a rejected key", async (t) => {
+  t.mock.method(global, "fetch", async () => {
+    throw new DOMException("private-test", "TimeoutError");
+  });
+  await assert.rejects(generate({}), /generation timed out after 90 seconds/);
+});

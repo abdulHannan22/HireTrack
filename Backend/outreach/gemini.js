@@ -10,17 +10,20 @@ function config() {
 }
 async function request(path, body) {
   const { key } = config();
+  const seconds = body ? 90 : 15;
+  const signal = AbortSignal.timeout(seconds * 1000);
   try {
     const response = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models" + path,
       {
         method: body ? "POST" : "GET",
-        signal: AbortSignal.timeout(45000),
+        signal,
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: body ? JSON.stringify(body) : undefined,
       },
     );
     const data = await response.json().catch(() => null);
+    signal.throwIfAborted();
     if (!response.ok) {
       const reason = data?.error?.details?.find((d) => d.reason)?.reason;
       const hint =
@@ -46,8 +49,8 @@ async function request(path, body) {
   } catch (err) {
     if (err instanceof GeminiError) throw err;
     throw new GeminiError(
-      err.name === "TimeoutError"
-        ? "Gemini timed out after 45 seconds. Try a smaller batch."
+      signal.aborted || err.name === "TimeoutError"
+        ? `Gemini ${body ? "generation" : "model lookup"} timed out after ${seconds} seconds.`
         : "Cannot reach Gemini. Check network and proxy settings.",
     );
   }
@@ -82,14 +85,23 @@ async function generate(
   return result;
 }
 async function diagnose() {
-  config();
+  const { model } = config();
+  const start = Date.now();
+  console.log("Checking model access…");
   try {
+    const info = await request("/" + encodeURIComponent(model));
+    console.log("Model lookup succeeded in", Date.now() - start, "ms");
+    if (!info.supportedGenerationMethods?.includes("generateContent")) {
+      throw new GeminiError("Selected model does not support generateContent.");
+    }
+    console.log("Testing generation (up to 90 seconds)…");
+    const sent = Date.now();
     await generate({ sample: "test" }, "Reply with the word OK.");
-    console.log("Gemini text generation succeeded.");
+    console.log("Gemini text generation succeeded in", Date.now() - sent, "ms");
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-    if (!error.message.includes("404")) return;
+    if (!/404|does not support|generation timed out/.test(error.message)) return;
     const data = await request("?pageSize=1000");
     console.log(
       "Available generateContent models (check project quota):",
