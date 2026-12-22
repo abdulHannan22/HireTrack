@@ -105,12 +105,16 @@ async function generate(
 }
 function windowAt(now) {
   const local = new Date(+now + 19800000);
+
   return {
     day: local.toISOString().slice(0, 10),
     open:
-      local.getUTCDay() % 6 !== 0 &&
-      local.getUTCHours() >= 10 &&
-      local.getUTCHours() < 16,
+      process.env.LOCAL_TEST_MODE === "true" ||
+      (
+        local.getUTCDay() % 6 !== 0 &&
+        local.getUTCHours() >= 10 &&
+        local.getUTCHours() < 16
+      ),
   };
 }
 module.exports = {
