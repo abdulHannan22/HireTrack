@@ -1,3 +1,4 @@
+const { setTimeout: wait } = require("node:timers/promises");
 class GeminiError extends Error {}
 function config() {
   const key = process.env.GEMINI_API_KEY?.trim();
@@ -13,15 +14,29 @@ async function request(path, body) {
   const seconds = body ? 90 : 15;
   const signal = AbortSignal.timeout(seconds * 1000);
   try {
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models" + path,
-      {
-        method: body ? "POST" : "GET",
-        signal,
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: body ? JSON.stringify(body) : undefined,
-      },
-    );
+    let response;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      response = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models" + path,
+        {
+          method: body ? "POST" : "GET",
+          signal,
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: body ? JSON.stringify(body) : undefined,
+        },
+      );
+      if (response.status !== 503 || attempt === 2) break;
+      const retry = response.headers.get("retry-after");
+      const delay = retry && !/^\d+$/.test(retry)
+        ? Date.parse(retry) - Date.now()
+        : Number(retry) * 1000;
+      const ms = Math.max(delay || 0, 1000 * 2 ** attempt + Math.random() * 500);
+      if (ms > 15000) break;
+      await response.body?.cancel();
+      if (require.main === module)
+        console.log("Gemini busy (503). Retry", attempt + 1, "of 2.");
+      await wait(ms, undefined, { signal });
+    }
     const data = await response.json().catch(() => null);
     signal.throwIfAborted();
     if (!response.ok) {
@@ -101,7 +116,7 @@ async function diagnose() {
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-    if (!/404|does not support|generation timed out/.test(error.message)) return;
+    if (!/404|503|does not support|generation timed out/.test(error.message)) return;
     const data = await request("?pageSize=1000");
     console.log(
       "Available generateContent models (check project quota):",

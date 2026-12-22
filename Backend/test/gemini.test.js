@@ -23,7 +23,7 @@ test("accept model prefix and combine visible text", async (t) => {
   assert.equal(await generate({}), "Hi there");
 });
 test("provider errors are actionable without leaking raw messages", async (t) => {
-  for (const status of [400, 403, 404, 429, 503]) {
+  for (const status of [400, 403, 404, 429]) {
     const mock = t.mock.method(global, "fetch", async () =>
       Response.json({ error: { message: "private-test" } }, { status }),
     );
@@ -46,4 +46,20 @@ test("distinguish a generation timeout from a rejected key", async (t) => {
     throw new DOMException("private-test", "TimeoutError");
   });
   await assert.rejects(generate({}), /generation timed out after 90 seconds/);
+});
+test("recover after a temporary 503", async (t) => {
+  let calls = 0;
+  t.mock.method(global, "fetch", async () => {
+    if (++calls === 1) return Response.json({}, { status: 503 });
+    return Response.json({ candidates: [{ content: { parts: [{ text: "OK" }] } }] });
+  });
+  assert.equal(await generate({}), "OK");
+  assert.equal(calls, 2);
+});
+test("limit repeated 503s to three total attempts", async (t) => {
+  const mock = t.mock.method(global, "fetch", async () =>
+    Response.json({}, { status: 503 }),
+  );
+  await assert.rejects(generate({}), /503/);
+  assert.equal(mock.mock.callCount(), 3);
 });
