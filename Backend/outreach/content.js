@@ -80,7 +80,7 @@ function compose(lead, settings) {
       : "",
   };
 }
-function windowAt(now) {
+function windowAt(now, prefs = {}) {
   const local = new Date(+now + 19800000);
 
   return {
@@ -88,8 +88,8 @@ function windowAt(now) {
     open:
       process.env.LOCAL_TEST_MODE === "true" ||
       (local.getUTCDay() % 6 !== 0 &&
-        local.getUTCHours() >= 10 &&
-        local.getUTCHours() < 16),
+        local.getUTCHours() >= (prefs.start ?? 10) &&
+        local.getUTCHours() < (prefs.end ?? 16)),
   };
 }
 module.exports = {

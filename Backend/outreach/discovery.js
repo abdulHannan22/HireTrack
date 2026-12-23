@@ -1,6 +1,16 @@
 const { extract, contact } = require("./content");
 const { Lead } = require("./models");
-const sources = () => JSON.parse(process.env.CAREER_SOURCES || "{}");
+const sources = () => {
+  try {
+    const pages = JSON.parse(process.env.CAREER_SOURCES || "{}");
+    if (!pages || Array.isArray(pages) || typeof pages !== "object")
+      throw Error();
+    return pages;
+  } catch {
+    console.warn("Invalid CAREER_SOURCES JSON. Discovery disabled.");
+    return {};
+  }
+};
 // Only accept administrator-configured HTTPS destinations. Never fetch URLs from a contact.
 async function discover(company) {
   const pages = sources();

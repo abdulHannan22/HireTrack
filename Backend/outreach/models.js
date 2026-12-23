@@ -9,6 +9,10 @@ const Account = scoped(
   "OutreachAccount",
   {
     watch: [String],
+    holds: [String],
+    prefs: { type: Object },
+    templates: [Object],
+    testAfter: Date,
     coreEmail: { type: Object },
     lastScan: Date,
     lastTick: Date,
@@ -40,6 +44,7 @@ const Lead = scoped(
     role: String,
     originalRole: String,
     note: String,
+    responseKind: String,
     status: { type: String, default: "new", index: true },
     campaign: String,
     draftSource: String,

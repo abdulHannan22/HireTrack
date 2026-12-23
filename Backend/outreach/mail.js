@@ -61,14 +61,53 @@ async function activity(users, lead) {
       userId: "me",
       id: lead.thread,
       format: "metadata",
-      metadataHeaders: ["From", "Message-ID"],
+      metadataHeaders: [
+        "From",
+        "Message-ID",
+        "Auto-Submitted",
+        "X-Autoreply",
+        "Subject",
+      ],
     },
     { timeout: 15000 },
   );
   const messages = data.messages || [];
   if (!messages.length) throw Error("Missing thread");
-  return messages.some(
-    (m) => !m.labelIds?.includes("SENT") && !m.labelIds?.includes("DRAFT"),
+  return classify(messages);
+}
+function classify(messages) {
+  let automated = false;
+  for (const m of messages) {
+    if (m.labelIds?.some((l) => ["SENT", "DRAFT"].includes(l))) continue;
+    const h = Object.fromEntries(
+      (m.payload?.headers || []).map((x) => [x.name.toLowerCase(), x.value]),
+    );
+    if (/mailer-daemon@|postmaster@/i.test(h.from || "")) return "bounce";
+    if (
+      (h["auto-submitted"] && h["auto-submitted"].toLowerCase() !== "no") ||
+      h["x-autoreply"] ||
+      /^(automatic reply|out of office|auto-reply)/i.test(h.subject || "")
+    ) {
+      automated = true;
+      continue;
+    }
+    return "reply";
+  }
+  return automated ? "auto" : false;
+}
+function asHtml(text) {
+  const safe = text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+  return (
+    '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55">' +
+    safe
+      .split(/\n\n+/)
+      .map((x) => "<p>" + x.replaceAll("\n", "<br>") + "</p>")
+      .join("") +
+    "</div>"
   );
 }
 async function raw(lead, pdf, id) {
@@ -77,6 +116,7 @@ async function raw(lead, pdf, id) {
     from: lead.sender,
     to: lead.email,
     subject: lead.subject,
+    html: asHtml(follow ? lead.follow : lead.body),
     text: follow ? lead.follow : lead.body,
     messageId: id,
     ...(follow
@@ -94,6 +134,8 @@ async function raw(lead, pdf, id) {
   return (await mail.compile().build()).toString("base64url");
 }
 module.exports = {
+  classify,
+  asHtml,
   oauth,
   scopes,
   exchange,

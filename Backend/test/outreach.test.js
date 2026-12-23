@@ -125,6 +125,31 @@ test(
       (await request("", null, new db.Types.ObjectId())).account,
       null,
     );
+    await request("/settings", {
+      daily: 10,
+      interval: 1800,
+      start: 10,
+      end: 16,
+      days: 7,
+    });
+    assert.equal((await request("")).account.prefs.start, 10);
+    await request("/templates", { ...coreEmail, name: "Sample" });
+    await request("/templates", {
+      ...coreEmail,
+      name: "Sample",
+      subject: "New subject",
+    });
+    assert.equal(
+      (await request("")).account.templates[0].subject,
+      "New subject",
+    );
+    await request("/templates", { name: "Sample", remove: true });
+    assert.equal((await request("")).account.templates.length, 0);
+    await request("/import", { addresses: "edit@example.org" });
+    const edit = (await request("")).leads[0]._id;
+    await request("/edit-contact", { id: edit, email: "edited@example.org" });
+    assert.equal((await request("")).leads[0].email, "edited@example.org");
+    await request("/remove", { ids: [edit] });
     const rows = ["aa", "bb", "cc", "aa"].map((name) => ({
       name,
       company: "Test",
@@ -187,6 +212,27 @@ test(
     await request("/control", { action: "resume" });
     const account = await Account.findOne({ owner });
     assert.equal(account.paused, false);
+    let preview;
+    const stub = t.mock.method(mail, "client", () => ({
+      messages: {
+        send: async (args) => {
+          preview = Buffer.from(args.requestBody.raw, "base64url").toString();
+        },
+      },
+    }));
+    await request("/test-email", { id: leads[0]._id });
+    assert.ok(preview.includes("To: " + sender));
+    assert.equal(await Lead.countDocuments({ status: "draft" }), 3);
+    stub.mock.restore();
+    const future = "2031-01-01T12:00:00.000Z";
+    const first = (await request("")).leads[0];
+    await request("/approve", {
+      items: [{ id: first._id, updatedAt: first.updatedAt }],
+      schedule: future,
+    });
+    assert.equal((await Lead.findById(first._id)).due.toISOString(), future);
+    await request("/campaign", { campaign: "Demo", action: "cancel" });
+    assert.equal(await Lead.countDocuments({ status: "draft" }), 3);
     const items = (await request("")).leads.map((l) => ({
       id: l._id,
       updatedAt: l.updatedAt,
@@ -204,6 +250,10 @@ test(
     };
     t.mock.method(mail, "client", () => users);
     const at = (i) => new Date(Date.UTC(2030, 0, 7, 5, i * 31));
+    await request("/campaign", { campaign: "Demo", action: "pause" });
+    await tick(await Account.findOne({ owner }), at(0));
+    assert.equal(sends, 0);
+    await request("/campaign", { campaign: "Demo", action: "resume" });
     await Promise.all([tick(account, at(0)), tick(account, at(0))]);
     assert.equal(sends, 1);
     await tick(account, at(1));
@@ -278,4 +328,24 @@ test("core mail omits imported company, notes and role even for enriched rows", 
     "Dear Hiring Team,\n\nFirst paragraph.\n\nSecond paragraph.\n\nBest regards,\nCandidate",
   );
   assert.doesNotMatch(JSON.stringify(draft), /Acme|Analyst|Secret/);
+});
+test("metadata suppresses reminders on auto-replies and possible bounces", () => {
+  const m = (name, value) => ({ payload: { headers: [{ name, value }] } });
+  assert.equal(mail.classify([m("Auto-Submitted", "auto-replied")]), "auto");
+  assert.equal(
+    mail.classify([m("From", "Mailer-Daemon@example.org")]),
+    "bounce",
+  );
+  assert.equal(
+    mail.classify([m("Subject", "Out of office"), m("From", "hr@example.org")]),
+    "reply",
+  );
+  assert.equal(mail.classify([{ labelIds: ["SENT"] }]), false);
+  assert.ok(!mail.asHtml("<img src=x>").includes("<img"));
+});
+test("configured IST window respects start and end", () => {
+  const prefs = { start: 13, end: 15 };
+  assert.equal(windowAt(new Date("2026-12-23T07:29Z"), prefs).open, false);
+  assert.equal(windowAt(new Date("2026-12-23T07:30Z"), prefs).open, true);
+  assert.equal(windowAt(new Date("2026-12-23T09:30Z"), prefs).open, false);
 });

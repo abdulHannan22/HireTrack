@@ -1,3 +1,12 @@
+import {
+  Settings,
+  Templates,
+  ContactTools,
+  Jobs,
+  ResumeText,
+  Analytics,
+  exportRows,
+} from "./OutreachTools";
 import { useState, useEffect, useRef } from "react";
 import api from "../api/axios";
 
@@ -38,7 +47,7 @@ function Editor({ row, save }) {
         <textarea required name="body" rows={9} defaultValue={row.body} />
       </label>
       <label>
-        Follow-up after seven days · leave blank to disable
+        Follow-up · leave blank to disable
         <textarea name="follow" rows={4} defaultValue={row.follow} />
       </label>
       <button className="primary">Save draft</button>
@@ -47,6 +56,7 @@ function Editor({ row, save }) {
 }
 export default function Outreach() {
   const [data, setData] = useState({ leads: [], files: [], sources: [] });
+  const [schedule, setSchedule] = useState("");
   const [core, setCore] = useState(false);
   const [selected, select] = useState([]);
   const [limit, setLimit] = useState(100);
@@ -58,6 +68,29 @@ export default function Outreach() {
   const [found, show] = useState(null);
   const started = useRef(false);
   const { account, files, leads, sources, ai } = data;
+  useEffect(() => {
+    if (busy || !account?.sender || account.paused) return;
+    let active = true,
+      pending = false;
+    const timer = setInterval(async () => {
+      if (document.hidden || pending) return;
+      pending = true;
+      try {
+        const r = await api.get(endpoint);
+        if (active) setData(r.data);
+      } catch {
+      } finally {
+        pending = false;
+      }
+    }, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [busy, account?.sender, account?.paused]);
+  const campaignAction = (campaign, action) =>
+    run(() => post("/campaign", { campaign, action }));
+
   const visible = leads.filter(
     (x) =>
       (!status || x.status === status) &&
@@ -145,6 +178,7 @@ export default function Outreach() {
     )
       run(() =>
         post("/approve", {
+          schedule: schedule ? new Date(schedule).toISOString() : undefined,
           items: drafts.map((x) => ({ id: x._id, updatedAt: x.updatedAt })),
         }),
       );
@@ -178,8 +212,8 @@ export default function Outreach() {
                 ? (account.paused ? "Paused" : "Enabled") +
                   (account.testMode && !account.paused
                     ? " · Last worker check used local test mode (all hours)"
-                    : " · Mon–Fri, 10 am–4 pm IST") +
-                  " · up to 10 messages per day"
+                    : ` · Mon–Fri, ${account.prefs?.start ?? 10}:00–${account.prefs?.end ?? 16}:00 IST`) +
+                  ` · up to ${account.prefs?.daily ?? 10} messages per day`
                 : "Send messages and check thread metadata for replies."}
             </p>
           </div>
@@ -395,6 +429,7 @@ export default function Outreach() {
                 sign-off. Your body stays unchanged. No company, contact notes
                 or Gemini.
               </p>
+              <Templates {...{ account, run, post }} />
               <input name="campaign" placeholder="Campaign name" required />
               <label>
                 Role for tracking
@@ -467,8 +502,8 @@ export default function Outreach() {
                 ))}
               </select>
               <label>
-                <input type="checkbox" name="remind" /> One follow-up after 7
-                days without a thread reply
+                <input type="checkbox" name="remind" /> One follow-up after{" "}
+                {account?.prefs?.days || 7} days without a thread reply
               </label>
               <button disabled={!initial.length}>
                 Draft for {initial.length} selected
@@ -498,6 +533,7 @@ export default function Outreach() {
               >
                 <input name="campaign" placeholder="Campaign name" required />
                 <input name="role" placeholder="Default target role" required />
+                <ResumeText />{" "}
                 <textarea
                   name="pitch"
                   rows={4}
@@ -523,8 +559,8 @@ export default function Outreach() {
                   ))}
                 </select>
                 <label>
-                  <input type="checkbox" name="remind" /> One follow-up after 7
-                  days without a thread reply
+                  <input type="checkbox" name="remind" /> One follow-up after{" "}
+                  {account?.prefs?.days || 7} days without a thread reply
                 </label>
                 <label>
                   <input type="checkbox" name="ai" disabled={!ai} /> Send pitch,
@@ -547,6 +583,7 @@ export default function Outreach() {
             setFit((await post("/match", v)).answer),
           )}
         >
+          <ResumeText />{" "}
           <textarea
             name="pitch"
             placeholder="Your skills and projects"
@@ -565,12 +602,51 @@ export default function Outreach() {
         </form>
         <p className="whitespace-pre-wrap">{fit}</p>
       </details>
+      <div className="panels">
+        <Settings {...{ account, post, submit }} />
+        <Jobs {...{ post, submit }} />
+        <Analytics leads={leads} files={files} />
+      </div>
       {groups.size > 0 && (
         <details>
           <summary>Campaign performance</summary>
           {[...groups].map(([name, g]) => (
             <header key={name}>
               <span>{name}</span>
+              <div className="actions">
+                <button
+                  onClick={() => {
+                    search(name);
+                    filter("");
+                    select([]);
+                  }}
+                >
+                  View
+                </button>
+                <button
+                  onClick={() =>
+                    campaignAction(
+                      name,
+                      account?.holds?.includes(name) ? "resume" : "pause",
+                    )
+                  }
+                >
+                  {account?.holds?.includes(name)
+                    ? "Resume campaign"
+                    : "Pause campaign"}
+                </button>
+                <button
+                  onClick={() =>
+                    confirm(
+                      "Return queued messages to draft and stop pending follow-ups for " +
+                        name +
+                        "?",
+                    ) && campaignAction(name, "cancel")
+                  }
+                >
+                  Cancel pending
+                </button>
+              </div>
               <p>
                 {g.queued} queued · {g.sent} sent · {g.replied} replies
               </p>
@@ -581,6 +657,28 @@ export default function Outreach() {
       <section>
         <header>
           <h2>Contacts & messages</h2>
+          <label>
+            Earliest send · local time
+            <input
+              type="datetime-local"
+              value={schedule}
+              onChange={(e) => setSchedule(e.target.value)}
+            />
+          </label>
+          <button onClick={() => exportRows(visible)}>
+            Export filtered CSV
+          </button>
+          <button
+            disabled={!initial.length}
+            onClick={() =>
+              confirm(
+                "Delete " + initial.length + " selected unsent contacts?",
+              ) &&
+              run(() => post("/remove", { ids: initial.map((x) => x._id) }))
+            }
+          >
+            Delete selected
+          </button>
           <button
             className="primary"
             disabled={!drafts.length || !account?.sender}
@@ -664,6 +762,7 @@ export default function Outreach() {
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            <ContactTools {...{ x, submit, post, run, account }} />
             {x.source && <p>{x.source}</p>}
             {x.sent && (
               <p>
@@ -708,7 +807,9 @@ export default function Outreach() {
                   Return to draft
                 </button>
               )}
-              {["sent", "followed", "uncertain"].includes(x.status) && (
+              {["sent", "followed", "uncertain", "auto-reply"].includes(
+                x.status,
+              ) && (
                 <button onClick={() => patch(x, { action: "replied" })}>
                   Mark replied
                 </button>

@@ -8,7 +8,8 @@
     "dev": "nodemon index.js",
     "worker": "node outreach/worker.js",
     "test": "node --test",
-    "check:gemini": "node outreach/gemini.js"
+    "check:gemini": "node outreach/gemini.js",
+    "doctor": "node services.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

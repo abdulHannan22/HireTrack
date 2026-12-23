@@ -1,9 +1,7 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
-const dotenv = require("dotenv");
-
-dotenv.config();
+const services = require("./services");
 
 const authRoutes = require("./routes/auth");
 const applicationRoutes = require("./routes/applications");
@@ -14,14 +12,11 @@ app.use(cors({ origin: process.env.CLIENT_URL || "*" }));
 app.use("/outreach", require("./outreach/routes"));
 app.use(express.json());
 
-mongoose
-  .connect(process.env.MONGO_URI)
-  .then(() => console.log("MongoDB connected"))
-  .catch((err) => {
-    console.error("MongoDB connection error:", err.message);
-    process.exit(1);
-  });
-
+app.get("/health", (_, res) =>
+  res
+    .status(mongoose.connection.readyState === 1 ? 200 : 503)
+    .json({ database: mongoose.connection.readyState === 1 }),
+);
 app.get("/", (req, res) => res.json({ message: "HireTrack API is running" }));
 
 app.use("/auth", authRoutes);
@@ -35,4 +30,19 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => console.log(`Server running on ATLAS Server`));
+async function start() {
+  services.required("JWT_SECRET");
+  await services.mongo();
+  app
+    .listen(PORT, () =>
+      console.log("MongoDB connected. API listening on port " + PORT),
+    )
+    .on("error", (err) => {
+      console.error("API failed on port", PORT, err.code);
+      process.exit(1);
+    });
+}
+start().catch((err) => {
+  console.error(err.message);
+  process.exit(1);
+});

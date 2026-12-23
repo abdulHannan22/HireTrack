@@ -1,8 +1,8 @@
-require("dotenv").config();
+const services = require("../services");
 const mongoose = require("mongoose");
 const { randomUUID } = require("node:crypto");
 const { Queue, Worker } = require("bullmq");
-const Redis = require("ioredis");
+
 const { Account, CV, Lead } = require("./models");
 const mail = require("./mail");
 const { windowAt } = require("./content");
@@ -20,7 +20,18 @@ async function check(lead, users, now) {
     {
       $set: {
         checked: now,
-        ...(received ? { status: "replied", replied: now } : {}),
+        ...(received
+          ? {
+              status:
+                received === "bounce"
+                  ? "bounced"
+                  : received === "auto"
+                    ? "auto-reply"
+                    : "replied",
+              responseKind: received,
+              ...(received === "reply" ? { replied: now } : {}),
+            }
+          : {}),
       },
     },
   );
@@ -32,14 +43,24 @@ async function tick(account, now = new Date()) {
   const match = { owner, sender };
   const recent = await Lead.find({
     ...match,
-    status: { $in: ["sent", "followed"] },
+    status: { $in: ["sent", "followed", "auto-reply"] },
     sent: { $gte: new Date(+now - 4 * week) },
     $or: [{ checked: null }, { checked: { $lt: new Date(+now - 900000) } }],
   })
     .sort({ checked: 1 })
     .limit(5);
-  for (const lead of recent) await check(lead, users, now);
-  const { day, open } = windowAt(now);
+  for (const lead of recent) {
+    try {
+      await check(lead, users, now);
+    } catch (err) {
+      if (Number(err.code) !== 404) throw err;
+      await Lead.updateOne(
+        { _id: lead.id, status: lead.status },
+        { $set: { status: "thread-missing", follow: "" } },
+      );
+    }
+  }
+  const { day, open } = windowAt(now, account.prefs);
   if (!open) return;
   if (account.next && account.next > now) return;
   const active = { ...match, paused: false, token: account.token };
@@ -49,6 +70,7 @@ async function tick(account, now = new Date()) {
   );
   const lead = await Lead.findOne({
     ...match,
+    campaign: { $nin: account.holds || [] },
     due: { $lte: now },
     $or: [{ status: "queued" }, { status: "sent", follow: { $gt: "" } }],
   }).sort({ due: 1 });
@@ -71,10 +93,16 @@ async function tick(account, now = new Date()) {
     {
       ...active,
       day,
-      count: { $lt: 10 },
+      holds: { $ne: lead.campaign },
+      count: { $lt: account.prefs?.daily ?? 10 },
       $or: [{ next: null }, { next: { $lte: now } }],
     },
-    { $inc: { count: 1 }, $set: { next: new Date(+now + spacing()) } },
+    {
+      $inc: { count: 1 },
+      $set: {
+        next: new Date(+now + (account.prefs?.interval * 1000 || spacing())),
+      },
+    },
   );
   if (!slot) return;
   const claimed = await Lead.findOneAndUpdate(
@@ -107,7 +135,7 @@ async function tick(account, now = new Date()) {
           sent: now,
           messageId,
           thread: data.threadId,
-          due: new Date(+now + week),
+          due: new Date(+now + (account.prefs?.days || 7) * 86400000),
         };
     await Lead.updateOne({ _id: lead.id, status: "sending" }, { $set: result });
   } catch {
@@ -162,14 +190,14 @@ async function sweep() {
   }
 }
 async function start() {
-  if (process.env.OUTREACH_ENABLED !== "true" || !process.env.REDIS_URL)
-    throw Error("Configure Redis and explicitly enable delivery");
-  await mongoose.connect(process.env.MONGO_URI);
+  services.enabled();
+  await services.mongo();
+  console.log("Worker MongoDB connected");
   await Promise.all([Account.init(), CV.init(), Lead.init()]);
-  const connection = new Redis(process.env.REDIS_URL, {
-    maxRetriesPerRequest: null,
-  });
+  const connection = await services.redis();
+  console.log("Worker Redis connected");
   const queue = new Queue("hiretrack-outreach", { connection });
+  queue.on("error", () => console.error("Redis queue connection interrupted"));
   await queue.upsertJobScheduler(
     "minute",
     { every: 5000 },
@@ -180,8 +208,13 @@ async function start() {
   console.log("Outreach worker ready");
 }
 if (require.main === module)
-  start().catch(() => {
-    console.error("Check worker configuration and services");
+  start().catch((err) => {
+    console.error(
+      /^(Set |MongoDB |Redis |Worker disabled)/.test(err.message)
+        ? err.message
+        : "Worker startup failed. Check indexes and Redis compatibility. " +
+            err.name,
+    );
     process.exit(1);
   });
 module.exports = { tick, sweep, spacing };

@@ -25,7 +25,7 @@ router.get("/", async (req, res) => {
   const [account, files, leads] = await Promise.all([
     Account.findOne(
       { owner },
-      "sender paused watch coreEmail lastScan lastTick testMode next",
+      "sender paused watch coreEmail holds prefs templates lastScan lastTick testMode next",
     ),
     CV.find({ owner }, "label"),
     Lead.find({ owner }).sort({ createdAt: -1 }).lean(),
@@ -38,6 +38,7 @@ router.get("/", async (req, res) => {
     ai: !!(process.env.GEMINI_MODEL && process.env.GEMINI_API_KEY),
   });
 });
+router.use(require("./manage"));
 router.post("/core-email", async (req, res) => {
   const coreEmail = z
     .object({
@@ -335,13 +336,16 @@ router.post("/approve", async (req, res) => {
   const account = await Account.findOne({ owner, token: { $exists: true } });
   if (!account)
     return res.status(409).json({ message: "Connect Gmail first." });
+  const due = req.body.schedule
+    ? new Date(z.string().datetime().parse(req.body.schedule))
+    : new Date();
   const result = await Lead.updateMany(
     {
       owner,
       status: "draft",
       $or: items.map((x) => ({ _id: x.id, updatedAt: new Date(x.updatedAt) })),
     },
-    { $set: { sender: account.sender, status: "queued", due: new Date() } },
+    { $set: { sender: account.sender, status: "queued", due } },
   );
   res.json({
     message:
@@ -366,7 +370,7 @@ router.patch("/:id", async (req, res) => {
       update = { status: "draft" };
       break;
     case "replied":
-      filter.status = { $in: ["sent", "followed", "uncertain"] };
+      filter.status = { $in: ["sent", "followed", "uncertain", "auto-reply"] };
       update = { status: "replied", replied: new Date() };
       break;
     default:
