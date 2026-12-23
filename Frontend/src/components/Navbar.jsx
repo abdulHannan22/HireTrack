@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 const links = [
+  { to: "/outreach", label: "Outreach", icon: "M3 5h18v14H3z M3 5l9 8 9-8" },
   { to: "/board",        label: "Board",        icon: "M4 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5zm0 9a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1zm8-9a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5zm0 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-5z" },
   { to: "/applications", label: "Applications", icon: "M9 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 7 2 2 4-4" },
   { to: "/stats",        label: "Stats",        icon: "M9 19v-6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2zm0 0V9a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v10m-6 0a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2m0 0V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z" },
@@ -22,8 +23,8 @@ export default function Navbar() {
     : "?";
 
   return (
-    <nav className="border-b border-white/[0.06] bg-gray-950/80 backdrop-blur-md sticky top-0 z-40">
-      <div className="max-w-6xl mx-auto px-5 h-15 flex items-center justify-between gap-4" style={{ height: "60px" }}>
+    <nav className="overflow-x-auto border-b border-white/[0.06] bg-gray-950/80 backdrop-blur-md sticky top-0 z-40">
+      <div className="max-w-6xl mx-auto px-2 md:px-5 h-15 flex items-center justify-between gap-4" style={{ height: "60px" }}>
 
         {/* ── Logo ── */}
         <div className="flex items-center gap-2.5 flex-shrink-0">
@@ -41,10 +42,10 @@ export default function Navbar() {
         <div className="flex items-center gap-0.5 bg-gray-900 border border-white/[0.07] rounded-xl p-1">
           {links.map(({ to, label, icon }) => (
             <NavLink
-              key={to}
+              aria-label={label} key={to}
               to={to}
               className={({ isActive }) =>
-                `flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 ${
+                `flex items-center gap-1.5 px-2 md:px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 ${
                   isActive
                     ? "bg-white/10 text-white shadow-sm"
                     : "text-gray-500 hover:text-gray-300 hover:bg-white/5"
@@ -56,7 +57,7 @@ export default function Navbar() {
                   <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d={icon} />
                   </svg>
-                  {label}
+                  <span className="hidden md:inline">{label}</span>
                 </>
               )}
             </NavLink>
@@ -77,13 +78,13 @@ export default function Navbar() {
           </div>
           <div className="w-px h-4 bg-white/10" />
           <button
-            onClick={handleLogout}
+            aria-label="Sign out" onClick={handleLogout}
             className="text-[13px] text-gray-500 hover:text-gray-200 transition-colors flex items-center gap-1.5"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
             </svg>
-            Sign out
+            <span className="hidden md:inline">Sign out</span>
           </button>
         </div>
 

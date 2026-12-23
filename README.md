@@ -147,3 +147,86 @@ CLIENT_URL=http://localhost:5173
 ## 📄 License
 
 This project is licensed under the MIT License.
+
+## Start the local stack
+
+Use Node 24, Docker Desktop and the repository root. Keep existing Backend/.env credentials, port mappings and database names. For the isolated local setup MongoDB listens on 127.0.0.1 port 27018 and Redis on port 6380. Confirm LOCAL_TEST_MODE=false for scheduled outreach.
+
+~~~powershell
+node start-local.cjs --no-worker
+~~~
+
+This starts MongoDB, the API and the UI without scheduled mail. The launcher installs missing dependencies and reuses the existing named Docker containers. Check http://localhost:3001/health and http://localhost:5173/outreach. Review the queue. Stop with Ctrl+C and use the following command to start the full stack including Redis and the delivery worker. Ensure OUTREACH_ENABLED=true first. Previously approved mail may send.
+
+~~~powershell
+node start-local.cjs
+~~~
+
+The launcher leaves data containers running when the app stops. For a fresh setup copy Backend/.env.example to Backend/.env, fill in the secrets, install dependencies and use docker compose up -d --wait for the two database services before starting the app. Do not run Compose over existing containers managed outside Compose. The launcher also accepts --init to create missing local volumes only when intentionally starting fresh. Never point two running databases at one data volume.
+
+From Backend run npm run doctor for connection tests without starting a mail worker. ECONNREFUSED on port 27018 means the API could not reach the MongoDB listener. Check docker ps -a, docker port hiretrack-mongo and docker logs --tail 30 hiretrack-mongo. Keep the old volumes. For a different port match MONGO_URI to the published host port.
+
+## Recruiter outreach
+
+Open **Outreach** after signing in. The tracker still works without Google, Redis or Gemini. Sending stays off until a worker is running, Gmail is connected, the user resumes delivery and specific drafts have been approved.
+
+### Local setup
+
+Use Node 22.12+ or Node 24, MongoDB and Redis 7+ with a no-eviction policy. Run these commands from the repository root in separate terminals. For a new installation, copy Backend/.env.example to Backend/.env first. Preserve existing settings when upgrading. Use separate random values for JWT_SECRET and OUTREACH_KEY. Generate each with `openssl rand -base64 32`. Keep both private and share the same configuration between the API and worker.
+
+~~~sh
+cd Backend
+npm ci
+npm run dev
+~~~
+
+~~~sh
+cd Frontend
+npm ci
+npm run dev
+~~~
+
+For Gmail, enable the Gmail API in a Google Cloud project and configure the consent screen and test users. Create a Web application OAuth client. Register the exact frontend URL http://localhost:5173/outreach and set GOOGLE_REDIRECT_URI to match. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET only on the server. The callback requires the original browser tab and a signed-in HireTrack session. Use HTTPS and the deployed frontend origin in production. Set CLIENT_URL on the API and VITE_API_URL on the frontend. Route /outreach to the SPA.
+
+The app requests gmail.send and gmail.metadata. The latter is a restricted scope. Check [Google’s requirements](https://developers.google.com/workspace/gmail/api/auth/scopes) before publishing. Refresh tokens use AES-256-GCM with owner binding. Losing OUTREACH_KEY requires reconnecting. Disconnect removes the local grant. Revoke third-party access in Google Account settings to revoke at Google as well.
+
+Optional Gemini drafting and job fit require GEMINI_API_KEY and a supported GEMINI_MODEL identifier. Only the supplied pitch, role and company or the pasted comparison text go to Gemini. Review all claims before approval. CAREER_SOURCES is a JSON object of trusted company names and public HTTPS URLs. Include only pages you may fetch. Use final URLs since redirects and client-side rendering are unsupported. Treat all results as unverified.
+
+### Running a campaign
+
+1. Add individual recruiting addresses, scan configured sources or import a trusted CSV or XLSX file. Use up to 1,000 rows and 2 MiB. The first worksheet only needs an email header. Optional columns are company, name, role, location, source and note. A note appears verbatim in the message. Duplicates are skipped per account, including blocked contacts.
+2. Upload a PDF up to 2 MiB with a unique label. PDFs are stored in MongoDB. Restrict database access, enable encryption at rest and use a private deployment for your own contacts. Remove unused files after sending.
+3. Select contacts and enter a campaign name, target role, introduction and signature. An imported role overrides the default. Choose a default résumé and optionally a second for AI roles. Drafts can be edited and regenerated. Clear a reminder to disable it. Review every selected draft and recipient before approving. Only use relevant recruiting addresses and respect opt-outs.
+4. Connect Gmail and approve reviewed drafts. Resume delivery when ready. A worker processes the queue even with the browser closed. Run it separately on an always-on host with REDIS_URL and OUTREACH_ENABLED=true. Never use production credentials in preview environments.
+
+~~~sh
+cd Backend
+npm run worker
+~~~
+
+AI drafting has a shared 12-second budget with two simultaneous requests. Any unfinished introductions use your original pitch and are marked for review. Job fit and CLI diagnostics keep the longer timeout.
+
+BullMQ schedules a sweep every five seconds. MongoDB holds approved messages and atomically reserves slots per HireTrack account. Delivery runs weekdays from 10 am through 3:59 pm IST with a default 30 minutes between sends (set OUTREACH_INTERVAL_SECONDS to 30–86400 and restart the worker to change future reservations) and a cap of ten including reminders. Delivery settings override those defaults per account. Optional scheduled approval uses browser local time and is an earliest send time. No scheduled date means immediate eligibility. Pause stops new sends and reply checks. Already claimed mail can finish. Daily source scans are independent and only add new contacts. Uncheck sources to stop scanning.
+
+Sent means Gmail accepted a request. Thread metadata checks run for 28 days and again before a single optional follow-up after seven days. Any inbound thread activity, including bounces and automatic responses, suppresses reminders. Review Gmail to determine intent. Separate threads are not detected. Mark those replies manually, or choose Do not contact to suppress future sends. Assign a board stage manually. No automatic inbox-body classification occurs.
+
+Enabled accounts refresh every 15 seconds when the tab is visible. If the worker pauses unexpectedly, check service logs, permissions and quota. Inspect Gmail Sent for uncertain messages. They never retry automatically. Restarting a worker does not clear queue state. A stale sending record becomes uncertain after ten minutes.
+
+### Tests
+
+Run npm test in Backend for unit tests. Set TEST_MONGO_URI to a disposable MongoDB instance for integration tests. They create and drop a randomly named database and stub Gmail. Run npm run build in Frontend. Before real campaigns, test with an address you control and check attachment, threading and pause behavior.
+
+### Sending the same introduction without company details
+
+Paste plain addresses into Add contacts (newlines, commas or semicolons), or upload a CSV or XLSX file with an email column. Under Compose campaign choose Core email, enter a subject, role, complete body and signature, then save the template to your account. Leave the greeting and sign-off out of the body. Select a résumé and up to 100 new contacts. Generate drafts, switch the stage filter to draft and check them before approval. Use a campaign search to avoid selecting unrelated drafts. Approval queues individually addressed messages under the existing daily cap. Core mode skips Gemini and employer-specific fields. For a personalized pitch with optional Gemini, select Personalized by role.
+
+
+### Campaign operations
+
+- Core email supports named templates. Personalized campaigns and job fit can read text from the first three pages of a local PDF. Review extracted text before sharing it with Gemini. Scanned pages require manual input. Upload the actual attachment separately.
+- Edit and delete apply only to unsent new contacts and drafts. Editing clears stale drafts. MX lookup checks a domain, not ownership of a mailbox. Use only public or permissioned recruiting contacts.
+- The preview button sends the saved draft and PDF immediately to the connected sender even while paused. It is separate from the campaign queue and rate-limited to once per minute. It never marks the draft approved.
+- Campaign controls operate on the exact campaign name for the current account. Pausing preserves the queue. Cancel pending returns queued messages to draft and clears unsent reminders on sent rows. Already in-flight requests can finish.
+- Bounce and auto-reply labels use headers within the tracked thread. They can be wrong and miss separate threads. Review Gmail and block opt-outs manually. No additional inbox scope is requested.
+- Find openings reads a public Greenhouse board using its token. Early career filtering uses title keywords only. Check graduation requirements, location and stipend on the posting.
+- Export filtered CSV includes personal contact data. Store it privately. Analytics group by campaign, company, résumé, source, day or location.
