@@ -47,8 +47,9 @@ function Editor({ row, save }) {
 }
 export default function Outreach() {
   const [data, setData] = useState({ leads: [], files: [], sources: [] });
+  const [core, setCore] = useState(false);
   const [selected, select] = useState([]);
-  const [limit, setLimit] = useState(50);
+  const [limit, setLimit] = useState(100);
   const [q, search] = useState("");
   const [status, filter] = useState("");
   const [notice, say] = useState("");
@@ -86,14 +87,14 @@ export default function Outreach() {
     Replies: replies,
     "Reply rate": sent ? Math.round((100 * replies) / sent) + "%" : "—",
   };
-  async function run(operation) {
+  async function run(operation, preserveSelection = false) {
     setBusy(true);
     say("");
     try {
       const result = await operation?.();
       const response = await api.get(endpoint);
       setData(response.data);
-      select([]);
+      if (!preserveSelection) select([]);
       say(result?.message || "");
     } catch (e) {
       say(e.response?.data?.message || e.message);
@@ -221,8 +222,20 @@ export default function Outreach() {
       <div className="panels">
         <details>
           <summary>1 · Add contacts</summary>
+          <form onSubmit={submit((v) => post("/import", v))}>
+            <label>
+              Paste up to 1,000 addresses
+              <textarea
+                required
+                name="addresses"
+                rows={5}
+                placeholder="One per line, or separated by commas or semicolons"
+              />
+            </label>
+            <button>Import addresses</button>
+          </form>
           <form onSubmit={submit((v) => post("/import", { rows: [v] }))}>
-            <input required name="company" placeholder="Company" />
+            <input name="company" placeholder="Company (optional)" />
             <input
               required
               type="email"
@@ -249,8 +262,8 @@ export default function Outreach() {
               <input required type="file" name="file" accept=".csv,.xlsx" />
             </label>
             <p>
-              Required headers are company and email. Optional headers include
-              name, location, role, source and note.
+              Only email is required. Optional headers include company, name,
+              location, role, source and note.
             </p>
             <button>Import file</button>
           </form>
@@ -350,65 +363,181 @@ export default function Outreach() {
         </details>
         <details>
           <summary>3 · Compose campaign</summary>
-          <p>
-            Select a contact below first. For a template draft, leave Gemini
-            unchecked.
-          </p>
-          <form
-            onSubmit={submit((v) => {
-              if (
-                initial.some((x) => x.status === "draft") &&
-                !confirm("Replace selected drafts?")
-              )
-                return;
-              return post("/draft", {
-                ...v,
-                aiCV: v.aiCV || undefined,
-                ids: initial.map((x) => x._id),
-                ai: !!v.ai,
-                remind: !!v.remind,
-              });
-            })}
-          >
-            <input name="campaign" placeholder="Campaign name" required />
-            <input name="role" placeholder="Default target role" required />
-            <textarea
-              name="pitch"
-              rows={4}
-              placeholder="Introduce yourself, skills and projects"
-              required
-              maxLength={1500}
-            />
-            <input required name="signature" placeholder="Your full name" />
-            <select name="cv" required>
-              <option value="">Default résumé</option>
-              {files.map((x) => (
-                <option value={x._id} key={x._id}>
-                  {x.label}
-                </option>
-              ))}
+          <label>
+            Message style
+            <select
+              value={core ? "core" : "personalized"}
+              onChange={(e) => setCore(e.target.value === "core")}
+            >
+              <option value="personalized">Personalized by role</option>
+              <option value="core">Core email · no company</option>
             </select>
-            <select name="aiCV">
-              <option value="">AI roles use default résumé</option>
-              {files.map((x) => (
-                <option value={x._id} key={x._id}>
-                  AI roles · {x.label}
-                </option>
-              ))}
-            </select>
-            <label>
-              <input type="checkbox" name="remind" /> One follow-up after 7 days
-              without a thread reply
-            </label>
-            <label>
-              <input type="checkbox" name="ai" disabled={!ai} /> Send pitch,
-              company and role to Gemini (max 10). After 12 seconds, unfinished
-              drafts use your original pitch.{!ai && " · not configured"}
-            </label>
-            <button disabled={!initial.length}>
-              Draft for {initial.length} selected
-            </button>
-          </form>
+          </label>
+          {core ? (
+            <form
+              onSubmit={submit((v) => {
+                if (
+                  initial.some((x) => x.status === "draft") &&
+                  !confirm("Replace selected drafts?")
+                )
+                  return;
+                return post("/draft", {
+                  ...v,
+                  ids: initial.map((x) => x._id),
+                  core: true,
+                  ai: false,
+                  remind: !!v.remind,
+                });
+              })}
+            >
+              <p>
+                Each contact gets a separate message. We add a greeting and
+                sign-off. Your body stays unchanged. No company, contact notes
+                or Gemini.
+              </p>
+              <input name="campaign" placeholder="Campaign name" required />
+              <label>
+                Role for tracking
+                <input
+                  name="role"
+                  defaultValue={
+                    account?.coreEmail?.role || "software engineering"
+                  }
+                  required
+                />
+              </label>
+              <label>
+                Subject
+                <input
+                  required
+                  name="subject"
+                  maxLength={200}
+                  defaultValue={
+                    account?.coreEmail?.subject ||
+                    "Software engineering internships and graduate openings"
+                  }
+                />
+              </label>
+              <label>
+                Full body · include your request
+                <textarea
+                  name="pitch"
+                  rows={14}
+                  maxLength={1500}
+                  required
+                  defaultValue={account?.coreEmail?.pitch}
+                  placeholder="Introduce yourself, describe a project, and ask about openings. Leave out greeting and sign-off."
+                />
+              </label>
+              <label>
+                Signature
+                <input
+                  name="signature"
+                  required
+                  defaultValue={account?.coreEmail?.signature}
+                  placeholder="Full name"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={(e) => {
+                  const v = Object.fromEntries(
+                    new FormData(e.currentTarget.form),
+                  );
+                  run(
+                    () =>
+                      post("/core-email", {
+                        subject: v.subject,
+                        signature: v.signature,
+                        role: v.role,
+                        pitch: v.pitch,
+                      }),
+                    true,
+                  );
+                }}
+              >
+                Save core email
+              </button>
+              <select name="cv" required>
+                <option value="">Choose résumé</option>
+                {files.map((f) => (
+                  <option key={f._id} value={f._id}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              <label>
+                <input type="checkbox" name="remind" /> One follow-up after 7
+                days without a thread reply
+              </label>
+              <button disabled={!initial.length}>
+                Draft for {initial.length} selected
+              </button>
+            </form>
+          ) : (
+            <>
+              <p>
+                Select a contact below first. For a template draft, leave Gemini
+                unchecked.
+              </p>
+              <form
+                onSubmit={submit((v) => {
+                  if (
+                    initial.some((x) => x.status === "draft") &&
+                    !confirm("Replace selected drafts?")
+                  )
+                    return;
+                  return post("/draft", {
+                    ...v,
+                    aiCV: v.aiCV || undefined,
+                    ids: initial.map((x) => x._id),
+                    ai: !!v.ai,
+                    remind: !!v.remind,
+                  });
+                })}
+              >
+                <input name="campaign" placeholder="Campaign name" required />
+                <input name="role" placeholder="Default target role" required />
+                <textarea
+                  name="pitch"
+                  rows={4}
+                  placeholder="Introduce yourself, skills and projects"
+                  required
+                  maxLength={1500}
+                />
+                <input required name="signature" placeholder="Your full name" />
+                <select name="cv" required>
+                  <option value="">Default résumé</option>
+                  {files.map((x) => (
+                    <option value={x._id} key={x._id}>
+                      {x.label}
+                    </option>
+                  ))}
+                </select>
+                <select name="aiCV">
+                  <option value="">AI roles use default résumé</option>
+                  {files.map((x) => (
+                    <option value={x._id} key={x._id}>
+                      AI roles · {x.label}
+                    </option>
+                  ))}
+                </select>
+                <label>
+                  <input type="checkbox" name="remind" /> One follow-up after 7
+                  days without a thread reply
+                </label>
+                <label>
+                  <input type="checkbox" name="ai" disabled={!ai} /> Send pitch,
+                  company and role to Gemini (max 10). After 12 seconds,
+                  unfinished drafts use your original pitch.
+                  {!ai && " · not configured"}
+                </label>
+                <button disabled={!initial.length}>
+                  Draft for {initial.length} selected
+                </button>
+              </form>
+            </>
+          )}
         </details>
       </div>
       <details>
@@ -518,7 +647,8 @@ export default function Outreach() {
                     )
                   }
                 />{" "}
-                {x.company} · {x.email}
+                {x.company && x.company + " · "}
+                {x.email}
               </label>
               <b>{x.status}</b>
             </header>

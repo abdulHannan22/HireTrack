@@ -6,7 +6,7 @@ const line = z
   .max(200)
   .regex(/^[^\r\n\0]*$/);
 const contact = z.object({
-  company: line.min(1),
+  company: line.default(""),
   email: z.string().trim().email().max(254).toLowerCase(),
   name: line.default(""),
   location: line.default(""),
@@ -15,6 +15,12 @@ const contact = z.object({
   note: line.default(""),
 });
 function records(csv) {
+  if (/^[^,;\s]+@[^,;\s]+$/u.test(csv.trim().split(/\r?\n/)[0].trim())) {
+    return csv
+      .trim()
+      .split(/\s+/)
+      .map((email) => ({ email }));
+  }
   return parse(csv, {
     bom: true,
     columns: (keys) => keys.map((k) => k.trim().toLowerCase()),
@@ -35,32 +41,42 @@ function extract(html) {
   ];
 }
 function compose(lead, settings) {
-  const role = lead.role || settings.role;
-  const greeting = "Hi " + (lead.name || lead.company + " Hiring Team") + ",";
+  const role = settings.core ? settings.role : lead.role || settings.role;
+  const company = settings.core ? "" : (lead.company || "").trim();
+  const target = company ? " at " + company : "";
+  const greeting = lead.name
+    ? "Dear " + lead.name + ","
+    : company
+      ? "Dear " + company + " Hiring Team,"
+      : "Dear Hiring Team,";
+  const closing = "Best regards,\n" + settings.signature;
+  const subject = settings.subject || role + " opportunities" + target;
   return {
     role,
-    subject: role + " opportunities at " + lead.company,
+    subject,
     body: [
       greeting,
       settings.pitch,
-      lead.note,
-      "Are you considering candidates for " +
-        role +
-        " positions at " +
-        lead.company +
-        "? I’ve attached my résumé and would appreciate any guidance on applying.",
-      "Thank you,\n" + settings.signature,
+      !settings.core && lead.note,
+      !settings.core &&
+        "I’ve attached my résumé. Are there any current or upcoming openings in " +
+          role +
+          target +
+          "? I’d appreciate your guidance on applying.",
+      closing,
     ]
       .filter(Boolean)
       .join("\n\n"),
     follow: settings.remind
-      ? greeting +
-        "\n\nI wanted to follow up on my " +
-        role +
-        " enquiry at " +
-        lead.company +
-        ". Is there a suitable opening or a better contact for this role?\n\nThank you,\n" +
-        settings.signature
+      ? [
+          greeting,
+          "I’m following up on my enquiry about " +
+            role +
+            " opportunities" +
+            target +
+            ". If there’s an opening that fits my background, could you point me to the right team or application link?",
+          closing,
+        ].join("\n\n")
       : "",
   };
 }

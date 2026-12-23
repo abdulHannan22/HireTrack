@@ -176,7 +176,7 @@ Optional Gemini drafting and job fit require GEMINI_API_KEY and a supported GEMI
 
 ### Running a campaign
 
-1. Add individual recruiting addresses, scan configured sources or import a trusted CSV or XLSX file. Use up to 1,000 rows and 2 MiB. The first worksheet needs company and email headers. Optional columns are name, role, location, source and note. A note appears verbatim in the message. Duplicates are skipped per account, including blocked contacts.
+1. Add individual recruiting addresses, scan configured sources or import a trusted CSV or XLSX file. Use up to 1,000 rows and 2 MiB. The first worksheet only needs an email header. Optional columns are company, name, role, location, source and note. A note appears verbatim in the message. Duplicates are skipped per account, including blocked contacts.
 2. Upload a PDF up to 2 MiB with a unique label. PDFs are stored in MongoDB. Restrict database access, enable encryption at rest and use a private deployment for your own contacts. Remove unused files after sending.
 3. Select contacts and enter a campaign name, target role, introduction and signature. An imported role overrides the default. Choose a default résumé and optionally a second for AI roles. Drafts can be edited and regenerated. Clear a reminder to disable it. Review every selected draft and recipient before approving. Only use relevant recruiting addresses and respect opt-outs.
 4. Connect Gmail and approve reviewed drafts. Resume delivery when ready. A worker processes the queue even with the browser closed. Run it separately on an always-on host with REDIS_URL and OUTREACH_ENABLED=true. Never use production credentials in preview environments.
@@ -197,3 +197,7 @@ Refresh for updated counts. If the worker pauses unexpectedly, check service log
 ### Tests
 
 Run npm test in Backend for unit tests. Set TEST_MONGO_URI to a disposable MongoDB instance for integration tests. They create and drop a randomly named database and stub Gmail. Run npm run build in Frontend. Before real campaigns, test with an address you control and check attachment, threading and pause behavior.
+
+### Sending the same introduction without company details
+
+Paste plain addresses into Add contacts (newlines, commas or semicolons), or upload a CSV or XLSX file with an email column. Under Compose campaign choose Core email, enter a subject, role, complete body and signature, then save the template to your account. Leave the greeting and sign-off out of the body. Select a résumé and up to 100 new contacts. Generate drafts, switch the stage filter to draft and check them before approval. Use a campaign search to avoid selecting unrelated drafts. Approval queues individually addressed messages under the existing daily cap. Core mode skips Gemini and employer-specific fields. For a personalized pitch with optional Gemini, select Personalized by role.

@@ -9,6 +9,7 @@ const Account = scoped(
   "OutreachAccount",
   {
     watch: [String],
+    coreEmail: { type: Object },
     lastScan: Date,
     lastTick: Date,
     testMode: Boolean,

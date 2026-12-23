@@ -80,7 +80,7 @@ async function request(path, body, deadline) {
 }
 async function generate(
   input,
-  instruction = "Write a first-person introduction in 40-60 words for an outreach email. Use only concrete facts from the pitch. Do not claim the candidate already holds the target role. Avoid phrases like presenting my pitch, repeating the role, asking for openings, greetings and signatures.",
+  instruction = "Write the main paragraphs of a professional first-person recruiter email. Aim for 100–150 words across three short paragraphs when the facts support it. Retain the candidate’s name, education, graduation year and strongest achievements. Show what they built, the problem solved and the relevant technologies. Use only provided facts. Omit missing details, never guess a company or insert placeholders. Do not claim the candidate already holds the target role. Avoid phrases like presenting my pitch, repeating the role, asking for openings, greetings and signatures.",
   deadline,
 ) {
   const { model } = config();
@@ -161,7 +161,7 @@ async function draftPitches(
     pitch: settings.pitch,
     source: settings.ai ? "fallback" : "template",
   }));
-  if (!settings.ai) return results;
+  if (!settings.ai || settings.core) return results;
   let index = 0;
   async function next() {
     while (index < leads.length && !deadline.aborted) {

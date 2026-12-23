@@ -25,7 +25,7 @@ router.get("/", async (req, res) => {
   const [account, files, leads] = await Promise.all([
     Account.findOne(
       { owner },
-      "sender paused watch lastScan lastTick testMode next",
+      "sender paused watch coreEmail lastScan lastTick testMode next",
     ),
     CV.find({ owner }, "label"),
     Lead.find({ owner }).sort({ createdAt: -1 }).lean(),
@@ -37,6 +37,22 @@ router.get("/", async (req, res) => {
     sources: Object.keys(sources()),
     ai: !!(process.env.GEMINI_MODEL && process.env.GEMINI_API_KEY),
   });
+});
+router.post("/core-email", async (req, res) => {
+  const coreEmail = z
+    .object({
+      subject: line.min(1),
+      role: line.min(1),
+      pitch: z.string().trim().min(1).max(1500),
+      signature: line.min(1),
+    })
+    .parse(req.body);
+  await Account.updateOne(
+    { owner: req.userId },
+    { $set: { coreEmail } },
+    { upsert: true },
+  );
+  res.json({ message: "Core email saved for your account." });
 });
 router.post("/connect", async (req, res) => {
   const state = crypto.randomBytes(32).toString("hex");
@@ -146,7 +162,7 @@ router.post("/board/:id", async (req, res) => {
     { _id, user_id: owner },
     {
       $setOnInsert: {
-        company: lead.company,
+        company: lead.company || lead.email,
         role_title: lead.role,
         notes: "Recruiter contact " + lead.email,
         location: lead.location,
@@ -161,6 +177,14 @@ router.post("/board/:id", async (req, res) => {
 router.post("/import", async (req, res) => {
   const owner = req.userId;
   let rows = req.body.rows;
+  if (req.body.addresses)
+    rows = z
+      .string()
+      .parse(req.body.addresses)
+      .trim()
+      .split(/[\s,;]+/)
+      .filter(Boolean)
+      .map((email) => ({ email }));
   if (req.body.csv) rows = records(z.string().parse(req.body.csv));
   if (req.body.xlsx) {
     const Excel = require("exceljs"),
@@ -176,9 +200,12 @@ router.post("/import", async (req, res) => {
     const headers = sheet
       .getRow(1)
       .values.map((h) => String(h).trim().toLowerCase());
+    const single =
+      sheet.columnCount === 1 && sheet.getRow(1).getCell(1).text.includes("@");
+    if (single) headers[1] = "email";
     rows = [];
     sheet.eachRow((row, i) => {
-      if (i > 1) {
+      if (i > 1 || single) {
         const values = {};
         row.eachCell((cell, j) => {
           if (Object.hasOwn(contact.shape, headers[j]))
@@ -226,6 +253,8 @@ router.post("/draft", async (req, res) => {
   const s = z
     .object({
       ids,
+      core: z.boolean().default(false),
+      subject: line.optional(),
       role: line.min(1),
       pitch: text,
       signature: line.min(1),
@@ -236,6 +265,10 @@ router.post("/draft", async (req, res) => {
       ai: z.boolean(),
     })
     .parse(req.body);
+  if (s.core) {
+    s.ai = false;
+    s.aiCV = undefined;
+  }
   if (s.ai && s.ids.length > 10)
     return res
       .status(400)
@@ -251,7 +284,7 @@ router.post("/draft", async (req, res) => {
   let saved = 0,
     fallback = 0;
   for (const [i, lead] of leads.entries()) {
-    const role = lead.originalRole || s.role;
+    const role = s.core ? s.role : lead.originalRole || s.role;
     const { pitch, source } = pitches[i];
     const cv =
       s.aiCV && /\b(ai|ml|genai|llm|rag|machine learning)\b/i.test(role)

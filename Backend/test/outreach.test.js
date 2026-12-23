@@ -113,15 +113,43 @@ test(
       );
       return r.status === 204 ? null : r.json();
     }
+    const coreEmail = {
+      subject: "Graduate roles",
+      role: "Engineering",
+      signature: "Candidate",
+      pitch: "My experience",
+    };
+    await request("/core-email", coreEmail);
+    assert.equal((await request("")).account.coreEmail.pitch, coreEmail.pitch);
+    assert.equal(
+      (await request("", null, new db.Types.ObjectId())).account,
+      null,
+    );
     const rows = ["aa", "bb", "cc", "aa"].map((name) => ({
       name,
       company: "Test",
       email: name + "@example.org",
     }));
-    assert.match((await request("/import", { rows })).message, /3 added/);
+    assert.match(
+      (
+        await request("/import", {
+          addresses: rows.map((x) => x.email).join("; "),
+        })
+      ).message,
+      /3 added/,
+    );
     assert.equal(
       (await request("", null, new db.Types.ObjectId())).leads.length,
       0,
+    );
+    const book = new (require("exceljs").Workbook)();
+    const sheet = book.addWorksheet("Addresses");
+    sheet.addRow(["email"]);
+    rows.forEach((r) => sheet.addRow([r.email]));
+    const xlsx = (await book.xlsx.writeBuffer()).toString("base64");
+    assert.match(
+      (await request("/import", { xlsx })).message,
+      /0 added · 0 invalid · 4 duplicates/,
     );
     await request("/resume", {
       label: "test",
@@ -134,11 +162,17 @@ test(
       cv: files[0]._id,
       role: "Developer",
       campaign: "Demo",
+      core: true,
+      subject: "Graduate opportunities",
       signature: "Candidate",
       pitch: "My experience",
       remind: true,
       ai: false,
     });
+    assert.equal(
+      (await request("")).leads[0].subject,
+      "Graduate opportunities",
+    );
     process.env.GOOGLE_CLIENT_ID = "test";
     process.env.GOOGLE_CLIENT_SECRET = "test";
     process.env.GOOGLE_REDIRECT_URI = "http://localhost:5173/outreach";
@@ -212,4 +246,36 @@ test("worker interval is configurable with a safe default", () => {
     if (old === undefined) delete process.env.OUTREACH_INTERVAL_SECONDS;
     else process.env.OUTREACH_INTERVAL_SECONDS = old;
   }
+});
+test("email-only contacts omit missing companies from mail and reminders", () => {
+  for (const csv of ["email\nhr@example.org", "hr@example.org"]) {
+    const lead = contact.parse(records(csv)[0]);
+    const draft = compose(lead, {
+      role: "Engineering",
+      pitch: "My background",
+      signature: "Candidate",
+      remind: true,
+    });
+    assert.equal(draft.subject, "Engineering opportunities");
+    assert.match(draft.body, /^Dear Hiring Team,/);
+    assert.doesNotMatch(draft.body + draft.follow, /undefined| at [?.]/);
+  }
+});
+test("core mail omits imported company, notes and role even for enriched rows", () => {
+  const draft = compose(
+    { company: "Acme", role: "Analyst", note: "Secret" },
+    {
+      core: true,
+      subject: "Graduate roles",
+      role: "engineering",
+      pitch: "First paragraph.\n\nSecond paragraph.",
+      signature: "Candidate",
+      remind: true,
+    },
+  );
+  assert.equal(
+    draft.body,
+    "Dear Hiring Team,\n\nFirst paragraph.\n\nSecond paragraph.\n\nBest regards,\nCandidate",
+  );
+  assert.doesNotMatch(JSON.stringify(draft), /Acme|Analyst|Secret/);
 });
