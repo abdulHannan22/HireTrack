@@ -402,7 +402,8 @@ export default function Outreach() {
             </label>
             <label>
               <input type="checkbox" name="ai" disabled={!ai} /> Send pitch,
-              company and role to Gemini (max 10){!ai && " · not configured"}
+              company and role to Gemini (max 10). After 12 seconds, unfinished
+              drafts use your original pitch.{!ai && " · not configured"}
             </label>
             <button disabled={!initial.length}>
               Draft for {initial.length} selected
@@ -543,6 +544,13 @@ export default function Outreach() {
                 {x.replied
                   ? " · Reply " + new Date(x.replied).toLocaleString()
                   : ""}
+              </p>
+            )}
+            {x.draftSource && x.status === "draft" && (
+              <p>
+                {x.draftSource === "fallback"
+                  ? "Template fallback · Gemini unavailable or time limit reached. Review your original pitch."
+                  : "Draft source · " + x.draftSource}
               </p>
             )}
             {x.status === "uncertain" && (

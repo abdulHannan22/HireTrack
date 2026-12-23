@@ -6,6 +6,12 @@ const Redis = require("ioredis");
 const { Account, CV, Lead } = require("./models");
 const mail = require("./mail");
 const { windowAt } = require("./content");
+function spacing() {
+  const value = Number(process.env.OUTREACH_INTERVAL_SECONDS);
+  return Number.isInteger(value) && value >= 30 && value <= 86400
+    ? value * 1000
+    : 1800000;
+}
 const week = 7 * 86400000;
 async function check(lead, users, now) {
   const received = await mail.activity(users, lead);
@@ -35,6 +41,7 @@ async function tick(account, now = new Date()) {
   for (const lead of recent) await check(lead, users, now);
   const { day, open } = windowAt(now);
   if (!open) return;
+  if (account.next && account.next > now) return;
   const active = { ...match, paused: false, token: account.token };
   await Account.updateOne(
     { ...active, day: { $ne: day } },
@@ -67,7 +74,7 @@ async function tick(account, now = new Date()) {
       count: { $lt: 10 },
       $or: [{ next: null }, { next: { $lte: now } }],
     },
-    { $inc: { count: 1 }, $set: { next: new Date(+now + 1800000) } },
+    { $inc: { count: 1 }, $set: { next: new Date(+now + spacing()) } },
   );
   if (!slot) return;
   const claimed = await Lead.findOneAndUpdate(
@@ -165,7 +172,7 @@ async function start() {
   const queue = new Queue("hiretrack-outreach", { connection });
   await queue.upsertJobScheduler(
     "minute",
-    { every: 60000 },
+    { every: 5000 },
     { name: "sweep", opts: { removeOnComplete: 20, removeOnFail: 20 } },
   );
   const worker = new Worker(queue.name, sweep, { connection });
@@ -177,4 +184,4 @@ if (require.main === module)
     console.error("Check worker configuration and services");
     process.exit(1);
   });
-module.exports = { tick, sweep };
+module.exports = { tick, sweep, spacing };

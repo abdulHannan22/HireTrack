@@ -41,6 +41,7 @@ const Lead = scoped(
     note: String,
     status: { type: String, default: "new", index: true },
     campaign: String,
+    draftSource: String,
     subject: String,
     body: String,
     follow: String,

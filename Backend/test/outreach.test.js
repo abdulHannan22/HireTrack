@@ -194,3 +194,22 @@ test(
     assert.equal((await Account.findOne({ owner })).paused, true);
   },
 );
+test("worker interval is configurable with a safe default", () => {
+  const { spacing } = require("../outreach/worker");
+  const old = process.env.OUTREACH_INTERVAL_SECONDS;
+  try {
+    for (const [input, expected] of [
+      ["", 1800000],
+      ["0", 1800000],
+      ["30", 30000],
+      ["60", 60000],
+      ["bad", 1800000],
+    ]) {
+      process.env.OUTREACH_INTERVAL_SECONDS = input;
+      assert.equal(spacing(), expected);
+    }
+  } finally {
+    if (old === undefined) delete process.env.OUTREACH_INTERVAL_SECONDS;
+    else process.env.OUTREACH_INTERVAL_SECONDS = old;
+  }
+});

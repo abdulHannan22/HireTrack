@@ -9,10 +9,10 @@ function config() {
     );
   return { key, model };
 }
-async function request(path, body) {
+async function request(path, body, deadline) {
   const { key } = config();
   const seconds = body ? 90 : 15;
-  const signal = AbortSignal.timeout(seconds * 1000);
+  const signal = deadline ?? AbortSignal.timeout(seconds * 1000);
   try {
     let response;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -21,16 +21,23 @@ async function request(path, body) {
         {
           method: body ? "POST" : "GET",
           signal,
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key,
+          },
           body: body ? JSON.stringify(body) : undefined,
         },
       );
       if (response.status !== 503 || attempt === 2) break;
       const retry = response.headers.get("retry-after");
-      const delay = retry && !/^\d+$/.test(retry)
-        ? Date.parse(retry) - Date.now()
-        : Number(retry) * 1000;
-      const ms = Math.max(delay || 0, 1000 * 2 ** attempt + Math.random() * 500);
+      const delay =
+        retry && !/^\d+$/.test(retry)
+          ? Date.parse(retry) - Date.now()
+          : Number(retry) * 1000;
+      const ms = Math.max(
+        delay || 0,
+        1000 * 2 ** attempt + Math.random() * 500,
+      );
       if (ms > 15000) break;
       await response.body?.cancel();
       if (require.main === module)
@@ -62,6 +69,7 @@ async function request(path, body) {
     if (!data) throw new GeminiError("Gemini returned an unreadable response.");
     return data;
   } catch (err) {
+    if (deadline?.aborted) throw new GeminiError("Draft time limit reached.");
     if (err instanceof GeminiError) throw err;
     throw new GeminiError(
       signal.aborted || err.name === "TimeoutError"
@@ -72,7 +80,8 @@ async function request(path, body) {
 }
 async function generate(
   input,
-  instruction = "Rewrite the pitch in first person in at most 70 words for the role and company. Use only supplied facts. No greeting, placeholders or signature.",
+  instruction = "Write a first-person introduction in 40-60 words for an outreach email. Use only concrete facts from the pitch. Do not claim the candidate already holds the target role. Avoid phrases like presenting my pitch, repeating the role, asking for openings, greetings and signatures.",
+  deadline,
 ) {
   const { model } = config();
   const text =
@@ -83,6 +92,7 @@ async function generate(
   const data = await request(
     "/" + encodeURIComponent(model) + ":generateContent",
     { contents: [{ parts: [{ text }] }] },
+    deadline,
   );
   const result = data.candidates?.[0]?.content?.parts
     ?.filter((p) => !p.thought && typeof p.text === "string")
@@ -116,7 +126,8 @@ async function diagnose() {
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-    if (!/404|503|does not support|generation timed out/.test(error.message)) return;
+    if (!/404|503|does not support|generation timed out/.test(error.message))
+      return;
     const data = await request("?pageSize=1000");
     console.log(
       "Available generateContent models (check project quota):",
@@ -139,3 +150,43 @@ if (require.main === module) {
   });
 }
 module.exports = { generate, GeminiError };
+
+// One shared budget prevents a ten-contact draft from waiting ten timeouts.
+async function draftPitches(
+  leads,
+  settings,
+  deadline = AbortSignal.timeout(12000),
+) {
+  const results = leads.map(() => ({
+    pitch: settings.pitch,
+    source: settings.ai ? "fallback" : "template",
+  }));
+  if (!settings.ai) return results;
+  let index = 0;
+  async function next() {
+    while (index < leads.length && !deadline.aborted) {
+      const i = index++,
+        lead = leads[i];
+      try {
+        const pitch = await generate(
+          {
+            company: lead.company,
+            role: lead.originalRole || settings.role,
+            pitch: settings.pitch,
+          },
+          undefined,
+          deadline,
+        );
+        results[i] = { pitch, source: "Gemini" };
+      } catch (err) {
+        if (!(err instanceof GeminiError)) throw err;
+        results[i].reason = err.message;
+        if (/HTTP (400|401|403|404|429)/.test(err.message))
+          index = leads.length;
+      }
+    }
+  }
+  await Promise.all([next(), next()]);
+  return results;
+}
+module.exports.draftPitches = draftPitches;

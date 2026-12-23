@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const { rateLimit } = require("express-rate-limit");
 const { Account, CV, Lead } = require("./models");
 const { line, contact, records, extract, compose } = require("./content");
-const { generate, GeminiError } = require("./gemini");
+const { generate, GeminiError, draftPitches } = require("./gemini");
 const mail = require("./mail");
 const router = express.Router();
 const id = z.string().regex(/^[a-f\d]{24}$/i);
@@ -247,31 +247,49 @@ router.post("/draft", async (req, res) => {
     _id: { $in: s.ids },
     status: { $in: ["new", "draft"] },
   });
-  for (const lead of leads) {
+  const pitches = await draftPitches(leads, s);
+  let saved = 0,
+    fallback = 0;
+  for (const [i, lead] of leads.entries()) {
     const role = lead.originalRole || s.role;
-    const pitch = s.ai
-      ? await generate({ company: lead.company, role, pitch: s.pitch })
-      : s.pitch;
+    const { pitch, source } = pitches[i];
     const cv =
       s.aiCV && /\b(ai|ml|genai|llm|rag|machine learning)\b/i.test(role)
         ? s.aiCV
         : s.cv;
-    await Lead.updateOne(
-      { owner, _id: lead.id, status: { $in: ["new", "draft"] } },
+    const written = await Lead.updateOne(
+      {
+        owner,
+        _id: lead.id,
+        updatedAt: lead.updatedAt,
+        status: { $in: ["new", "draft"] },
+      },
       {
         $set: {
           ...compose({ ...lead.toObject(), role }, { ...s, pitch }),
           cv,
+          draftSource: source,
           campaign: s.campaign,
           status: "draft",
         },
       },
     );
+    if (written.matchedCount) {
+      saved++;
+      if (source === "fallback") fallback++;
+    }
   }
+  const reason =
+    pitches.find((x) => x.reason)?.reason || "AI time limit reached.";
   res.json({
     message:
-      leads.length +
-      " drafts prepared. Review the message below, select the draft and click Approve & queue.",
+      saved +
+      " drafts prepared. " +
+      (fallback
+        ? fallback + " used your original pitch. " + reason + " "
+        : "") +
+      (saved < leads.length ? "Changed contacts skipped. " : "") +
+      "Review before approving.",
   });
 });
 router.post("/approve", async (req, res) => {

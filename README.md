@@ -186,7 +186,9 @@ cd Backend
 npm run worker
 ~~~
 
-BullMQ schedules a sweep every minute. MongoDB holds approved messages and atomically reserves slots per HireTrack account. Delivery runs weekdays from 10 am through 3:59 pm IST with at least 30 minutes between sends and a cap of ten including reminders. Eligibility begins immediately after approval. Pause stops new sends and reply checks. Already claimed mail can finish. Daily source scans are independent and only add new contacts. Uncheck sources to stop scanning.
+AI drafting has a shared 12-second budget with two simultaneous requests. Any unfinished introductions use your original pitch and are marked for review. Job fit and CLI diagnostics keep the longer timeout.
+
+BullMQ schedules a sweep every five seconds. MongoDB holds approved messages and atomically reserves slots per HireTrack account. Delivery runs weekdays from 10 am through 3:59 pm IST with a default 30 minutes between sends (set OUTREACH_INTERVAL_SECONDS to 30–86400 and restart the worker to change future reservations) and a cap of ten including reminders. Eligibility begins immediately after approval. Pause stops new sends and reply checks. Already claimed mail can finish. Daily source scans are independent and only add new contacts. Uncheck sources to stop scanning.
 
 Sent means Gmail accepted a request. Thread metadata checks run for 28 days and again before a single optional follow-up after seven days. Any inbound thread activity, including bounces and automatic responses, suppresses reminders. Review Gmail to determine intent. Separate threads are not detected. Mark those replies manually, or choose Do not contact to suppress future sends. Assign a board stage manually. No automatic inbox-body classification occurs.
 
