@@ -1,0 +1,26 @@
+# Optional fresh local setup. Use start-local.cjs directly for existing named containers.
+services:
+  mongo:
+    image: mongo:7
+    container_name: hiretrack-mongo
+    ports: ["127.0.0.1:27018:27017"]
+    volumes: ["mongo-data:/data/db"]
+    healthcheck:
+      test: ["CMD","mongosh","--quiet","--eval","db.adminCommand({ping:1})"]
+      interval: 5s
+      retries: 12
+  redis:
+    image: redis:7-alpine
+    container_name: hiretrack-redis
+    command: ["redis-server","--appendonly","yes","--maxmemory-policy","noeviction"]
+    ports: ["127.0.0.1:6380:6379"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+      retries: 12
+volumes:
+  mongo-data:
+    name: hiretrack-mongo-data
+  redis-data:
+    name: hiretrack-redis-data
