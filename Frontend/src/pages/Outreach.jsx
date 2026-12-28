@@ -234,8 +234,8 @@ export default function Outreach() {
         {account?.sender && !account.paused && (
           <p>
             {!account.lastTick ||
-            Date.now() - Date.parse(account.lastTick) > 150000
-              ? "No recent worker check. Run npm run worker in Backend, wait a minute and refresh."
+            Date.now() - Date.parse(account.lastTick) > 4500000
+              ? "No recent delivery check. Check GitHub Actions or your worker logs."
               : "Worker checked at " +
                 new Date(account.lastTick).toLocaleTimeString() +
                 "."}
@@ -249,7 +249,7 @@ export default function Outreach() {
           </p>
         )}
         <p>
-          Delivery requires a running worker. Pausing also stops reply checks.
+          Delivery requires scheduled checks or a running worker. Pausing also stops reply checks.
           In-flight mail may finish.
         </p>
       </section>

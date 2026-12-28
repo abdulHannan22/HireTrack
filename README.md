@@ -230,3 +230,12 @@ Paste plain addresses into Add contacts (newlines, commas or semicolons), or upl
 - Bounce and auto-reply labels use headers within the tracked thread. They can be wrong and miss separate threads. Review Gmail and block opt-outs manually. No additional inbox scope is requested.
 - Find openings reads a public Greenhouse board using its token. Early career filtering uses title keywords only. Check graduation requirements, location and stipend on the posting.
 - Export filtered CSV includes personal contact data. Store it privately. Analytics group by campaign, company, résumé, source, day or location.
+
+### Scheduled delivery on Render without Redis
+
+Use this instead of running a separate worker against the same database. GitHub Actions calls the API at minutes 07 and 37 each hour. Runs may be delayed or skipped. Each check processes at most one eligible message per account and checks recent replies. Delivery windows, limits and campaign holds still apply.
+
+1. Deploy Backend with Node 24, npm ci, node index.js and /health. Keep MONGO_URI, JWT_SECRET, CLIENT_URL, Google OAuth settings and the stable OUTREACH_KEY on Render. Use LOCAL_TEST_MODE=false. Configure CAREER_SOURCES for optional scans.
+2. Pause accounts and review pending messages. Generate a separate random token with openssl rand -hex 32. Set OUTREACH_CRON_SECRET on Render and OUTREACH_ENABLED=true. This endpoint is disabled without both values. Stop any separate worker.
+3. Check the fixed HTTPS hostname in .github/workflows/outreach.yml before configuring GitHub. Set the same OUTREACH_CRON_SECRET in repository Settings → Secrets and variables → Actions. This activates the schedule. Never add Gmail or database credentials to the workflow.
+4. Run HireTrack outreach manually on main. HTTP 204 means the check completed, even if no messages were eligible. Verify the account status and test with your own address before approving more drafts. To stop scheduled checks set OUTREACH_ENABLED=false on Render and disable the workflow. Already claimed mail can finish.

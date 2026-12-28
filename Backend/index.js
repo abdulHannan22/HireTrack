@@ -8,6 +8,7 @@ const applicationRoutes = require("./routes/applications");
 
 const app = express();
 
+app.post("/internal/outreach/sweep", require("./outreach/scheduled").scheduled());
 app.use(cors({ origin: process.env.CLIENT_URL || "*" }));
 app.use("/outreach", require("./outreach/routes"));
 app.use(express.json());

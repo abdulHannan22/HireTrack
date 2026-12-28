@@ -81,7 +81,7 @@ router.get("/", async (req, res) => {
 router.post("/", async (req, res) => {
   const result = createSchema.safeParse(req.body);
   if (!result.success) {
-    return res.status(400).json({ message: result.error.errors[0].message });
+    return res.status(400).json({ message: result.error.issues[0].message });
   }
 
   try {
@@ -130,7 +130,7 @@ router.get("/:id", async (req, res) => {
 router.put("/:id", async (req, res) => {
   const result = updateSchema.safeParse(req.body);
   if (!result.success) {
-    return res.status(400).json({ message: result.error.errors[0].message });
+    return res.status(400).json({ message: result.error.issues[0].message });
   }
 
   try {
@@ -153,7 +153,7 @@ router.put("/:id", async (req, res) => {
 router.patch("/:id/status", async (req, res) => {
   const result = statusSchema.safeParse(req.body);
   if (!result.success) {
-    return res.status(400).json({ message: result.error.errors[0].message });
+    return res.status(400).json({ message: result.error.issues[0].message });
   }
 
   try {
@@ -200,7 +200,7 @@ router.patch("/:id/status", async (req, res) => {
 router.post("/:id/activity", async (req, res) => {
   const result = activitySchema.safeParse(req.body);
   if (!result.success) {
-    return res.status(400).json({ message: result.error.errors[0].message });
+    return res.status(400).json({ message: result.error.issues[0].message });
   }
 
   try {
