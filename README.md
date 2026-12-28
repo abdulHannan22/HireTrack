@@ -239,3 +239,7 @@ Use this instead of running a separate worker against the same database. GitHub 
 2. Pause accounts and review pending messages. Generate a separate random token with openssl rand -hex 32. Set OUTREACH_CRON_SECRET on Render and OUTREACH_ENABLED=true. This endpoint is disabled without both values. Stop any separate worker.
 3. Check the fixed HTTPS hostname in .github/workflows/outreach.yml before configuring GitHub. Set the same OUTREACH_CRON_SECRET in repository Settings → Secrets and variables → Actions. This activates the schedule. Never add Gmail or database credentials to the workflow.
 4. Run HireTrack outreach manually on main. HTTP 204 means the check completed, even if no messages were eligible. Verify the account status and test with your own address before approving more drafts. To stop scheduled checks set OUTREACH_ENABLED=false on Render and disable the workflow. Already claimed mail can finish.
+
+### Send a reviewed batch immediately
+
+Filter Contacts & messages to queued, select up to 50 and choose Send now. Review the recipient list before confirming. Keep the tab open. Each request sends one individual message. Stop batch halts subsequent requests and cannot recall mail already submitted. Manual sends ignore weekday, hour and interval settings but respect earliest send dates, account and campaign pauses, and the shared daily limit (default 10, configurable up to 50). Changing that limit affects scheduled sends and reminders too. Check Gmail Sent before retrying an interrupted batch.

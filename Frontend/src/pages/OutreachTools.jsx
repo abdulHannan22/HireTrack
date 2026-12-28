@@ -13,7 +13,7 @@ export function Settings({ account, submit, post }) {
         onSubmit={submit((v) => post("/settings", v))}
       >
         {[
-          ["daily", "Daily limit", 1, 10, 10],
+          ["daily", "Daily limit", 1, 50, 10],
           ["interval", "Seconds between sends", 30, 86400, 1800],
           ["start", "Start hour · IST", 0, 23, 10],
           ["end", "End hour · IST", 1, 24, 16],

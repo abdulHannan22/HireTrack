@@ -100,6 +100,41 @@ export default function Outreach() {
         .includes(q.toLowerCase()),
   );
   const chosen = visible.filter((x) => selected.includes(x._id));
+  const stop = useRef(false);
+  const [progress, setProgress] = useState("");
+  const queued = chosen.filter(x => x.status === "queued");
+  function sendNow() {
+    const batch = queued.slice(0, 50);
+    if (!confirm("Send up to " + batch.length + " separate emails now from " +
+      account.sender + "? This overrides working hours and spacing. Daily limit: " +
+      (account.prefs?.daily ?? 10) + ". Future and paused messages stay queued. Keep this page open.\n\n" +
+      batch.map(x => x.email).join("\n"))) return;
+    stop.current = false;
+    run(async () => {
+      let sent = 0, skipped = 0, reason = "";
+      try {
+        for (const x of batch) {
+          if (stop.current) { reason = "Stopped."; break; }
+          setProgress("Sending " + (sent + skipped + 1) + " of " + batch.length + " · Keep this tab open");
+          const result = await post("/send-now", { id: x._id, updatedAt: x.updatedAt });
+          if (result.status === "sent") sent++;
+          else if (result.status === "skipped") skipped++;
+          else {
+            reason = ({
+              paused: "Resume delivery or reconnect Gmail.",
+              disabled: "Enable OUTREACH_ENABLED on the server.",
+              limit: "Daily limit reached or delivery paused.",
+              uncertain: "Delivery uncertain. Check Gmail Sent before resuming.",
+            })[result.status] || "Stopped.";
+            break;
+          }
+        }
+      } catch {
+        reason = "Interrupted. Check Gmail Sent and refresh before retrying.";
+      } finally { setProgress(""); }
+      return { message: sent + " sent · " + skipped + " skipped. " + reason };
+    });
+  }
   const drafts = chosen.filter((x) => x.status === "draft");
   const initial = chosen.filter((x) => ["draft", "new"].includes(x.status));
   const sent = leads.filter((x) => x.sent).length;
@@ -184,6 +219,10 @@ export default function Outreach() {
       );
   }
   return (
+    <>
+    {progress && <div role="status" style={{position:"fixed",bottom:24,left:"10%",zIndex:1000,background:"#12202e",color:"white",padding:16}}>
+      {progress} <button onClick={() => { stop.current = true; setProgress("Stopping after current message…"); }}>Stop batch</button>
+    </div>}
     <fieldset className="reach" disabled={busy}>
       <header>
         <div>
@@ -657,6 +696,8 @@ export default function Outreach() {
       <section>
         <header>
           <h2>Contacts & messages</h2>
+          <button type="button" className="primary" disabled={!queued.length || !account?.sender || account.paused}
+            onClick={sendNow}>Send now ({Math.min(queued.length, 50)})</button>
           <label>
             Earliest send · local time
             <input
@@ -715,13 +756,13 @@ export default function Outreach() {
                 selected.length
                   ? []
                   : visible
-                      .filter((x) => ["new", "draft"].includes(x.status))
-                      .slice(0, Math.min(limit, 100))
+                      .filter((x) => status === "queued" ? x.status === "queued" : ["new", "draft"].includes(x.status))
+                      .slice(0, Math.min(limit, status === "queued" ? 50 : 100))
                       .map((x) => x._id),
               )
             }
           >
-            {selected.length ? "Clear selection" : "Select up to 100"}
+            {selected.length ? "Clear selection" : status === "queued" ? "Select up to 50 queued" : "Select up to 100"}
           </button>
         </div>
         {!visible.length && (
@@ -735,7 +776,7 @@ export default function Outreach() {
               <label>
                 <input
                   type="checkbox"
-                  disabled={!["draft", "new"].includes(x.status)}
+                  disabled={!["draft", "new", "queued"].includes(x.status)}
                   checked={selected.includes(x._id)}
                   onChange={(e) =>
                     select(
@@ -848,6 +889,6 @@ export default function Outreach() {
           </button>
         )}
       </section>
-    </fieldset>
+    </fieldset></>
   );
 }

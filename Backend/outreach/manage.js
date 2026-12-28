@@ -11,13 +11,22 @@ const key = line.min(1);
 const num = (min, max) => z.coerce.number().int().min(min).max(max);
 const settings = z
   .object({
-    daily: num(1, 10),
+    daily: num(1, 50),
     interval: num(30, 86400),
     start: num(0, 23),
     end: num(1, 24),
     days: num(1, 28),
   })
   .refine((s) => s.end > s.start);
+router.post("/send-now", async (req, res) => {
+  const item = z.object({ id, updatedAt: z.string().datetime() }).parse(req.body);
+  if (process.env.OUTREACH_ENABLED !== "true")
+    return res.json({ status: "disabled" });
+  const account = await Account.findOne({ owner: req.userId, paused: false });
+  if (!account?.token) return res.json({ status: "paused" });
+  const status = await require("./worker").sendNow(account, item);
+  res.json({ status: status || "skipped" });
+});
 router.post("/settings", async (req, res) => {
   const prefs = settings.parse(req.body);
   await Account.updateOne(

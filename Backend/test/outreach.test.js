@@ -276,6 +276,34 @@ test(
     await tick(account, later(3));
     assert.equal(await Lead.countDocuments({ status: "uncertain" }), 1);
     assert.equal((await Account.findOne({ owner })).paused, true);
+    // Direct delivery uses the same claims and daily quota without waiting for cron.
+    t.after(() => { delete process.env.OUTREACH_ENABLED; });
+    process.env.OUTREACH_ENABLED = "true";
+    const template = { owner, sender, campaign: "Fast", status: "queued",
+      due: new Date(0), subject: "Test", body: "Hello", cv: reply.cv };
+    const immediate = await Lead.create([0,1,2].map(n => ({
+      ...template, email: "test" + n + "@example.org",
+      ...(n === 2 ? { due: new Date(Date.now() + 86400000) } : {}),
+    })));
+    const send = async n => (await request("/send-now", {
+      id: immediate[n].id, updatedAt: immediate[n].updatedAt,
+    })).status;
+    users.messages.send = async () => ({ data: { threadId: "fast" + ++sends } });
+    assert.equal(await send(0), "paused");
+    await request("/control", { action: "resume" });
+    const prefs = { daily: 1, interval: 1800, start: 1, end: 2, days: 7 };
+    await request("/settings", prefs);
+    await request("/campaign", { campaign: "Fast", action: "pause" });
+    assert.equal(await send(0), "skipped");
+    await request("/campaign", { campaign: "Fast", action: "resume" });
+    assert.equal(await send(2), "skipped");
+    assert.equal(await send(0), "sent");
+    assert.equal(await send(0), "skipped");
+    assert.equal(await send(1), "limit");
+    await request("/settings", { ...prefs, daily: 50 });
+    assert.equal(await send(1), "sent");
+    assert.equal(sends, 6);
+
   },
 );
 test("worker interval is configurable with a safe default", () => {

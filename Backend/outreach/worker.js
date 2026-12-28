@@ -63,6 +63,11 @@ async function tick(account, now = new Date()) {
   const { day, open } = windowAt(now, account.prefs);
   if (!open) return;
   if (account.next && account.next > now) return;
+  return deliver(account, users, now, day);
+}
+async function deliver(account, users, now, day, item) {
+  const { owner, sender } = account;
+  const match = { owner, sender };
   const active = { ...match, paused: false, token: account.token };
   await Account.updateOne(
     { ...active, day: { $ne: day } },
@@ -72,7 +77,7 @@ async function tick(account, now = new Date()) {
     ...match,
     campaign: { $nin: account.holds || [] },
     due: { $lte: now },
-    $or: [{ status: "queued" }, { status: "sent", follow: { $gt: "" } }],
+    ...(item ? { _id: item.id, updatedAt: item.updatedAt, status: "queued", sent: null } : { $or: [{ status: "queued" }, { status: "sent", follow: { $gt: "" } }] }),
   }).sort({ due: 1 });
   if (!lead) return;
   if (lead.sent && (await check(lead, users, now))) return;
@@ -95,7 +100,7 @@ async function tick(account, now = new Date()) {
       day,
       holds: { $ne: lead.campaign },
       count: { $lt: account.prefs?.daily ?? 10 },
-      $or: [{ next: null }, { next: { $lte: now } }],
+      ...(item ? {} : { $or: [{ next: null }, { next: { $lte: now } }] }),
     },
     {
       $inc: { count: 1 },
@@ -104,11 +109,12 @@ async function tick(account, now = new Date()) {
       },
     },
   );
-  if (!slot) return;
+  if (!slot) return "limit";
   const claimed = await Lead.findOneAndUpdate(
     {
       ...match,
       _id: lead.id,
+      ...(item ? { updatedAt: item.updatedAt } : {}),
       status: lead.status,
       due: lead.due,
       body: lead.body,
@@ -138,12 +144,14 @@ async function tick(account, now = new Date()) {
           due: new Date(+now + (account.prefs?.days || 7) * 86400000),
         };
     await Lead.updateOne({ _id: lead.id, status: "sending" }, { $set: result });
+    return "sent";
   } catch {
     await Lead.updateOne(
       { _id: lead.id, status: "sending" },
       { $set: { status: "uncertain" } },
     );
     await Account.updateOne(active, { $set: { paused: true } });
+    return "uncertain";
   }
 }
 async function sweep() {
@@ -217,4 +225,8 @@ if (require.main === module)
     );
     process.exit(1);
   });
-module.exports = { tick, sweep, spacing };
+async function sendNow(account, item) {
+  const now = new Date();
+  return deliver(account, mail.client(account), now, windowAt(now).day, item);
+}
+module.exports = { tick, sweep, spacing, sendNow };
