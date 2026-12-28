@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import ImportSources from "./ImportSources";
 import api from "../api/axios";
 import "./outreach.css";
 const base = "/outreach/jobs";
@@ -17,13 +18,25 @@ const defaults = {
   pitch: "",
   core: "",
   ai: "",
-  early: false,
+  early: true,
   automatic: true,
 };
 function Setup({ p, files, run }) {
+  const [boards, edit] = useState((p || defaults).boards.join("\n"));
+  function add(rows) {
+    const prev = boards.split(/\s+/).filter(Boolean);
+    const unique = [...new Set([...prev, ...rows])];
+    if (unique.length > 350) return "Too many sources. Reduce the list to 350.";
+    edit(unique.join("\n"));
+    return (
+      unique.length +
+      " sources ready. Save preferences below to start scanning."
+    );
+  }
   return (
     <details open={!p}>
       <summary>Watchlist & application profile</summary>
+      <ImportSources onAdd={add} />
       <form
         key={JSON.stringify(p)}
         onSubmit={(e) => {
@@ -31,7 +44,7 @@ function Setup({ p, files, run }) {
           const v = Object.fromEntries(new FormData(e.currentTarget));
           run("/settings", {
             ...v,
-            boards: v.boards.split(/[\s,]+/).filter(Boolean),
+            boards: v.boards.split(/\s+/).filter(Boolean),
             early: !!v.early,
             automatic: !!v.automatic,
           });
@@ -42,14 +55,16 @@ function Setup({ p, files, run }) {
           <textarea
             name="boards"
             rows={5}
-            defaultValue={(p || defaults).boards.join("\n")}
+            value={boards}
+            onChange={(e) => edit(e.target.value)}
           />
         </label>
         <p>
-          Use greenhouse:token, lever:company or ashby:company from the
-          employer’s public board URL. Each scan rotates through 12 boards.
-          Listings are capped at 150 matches per board and 500 displayed. Verify
-          eligibility and closing dates on the original page.
+          Use a public HTTPS listing URL, greenhouse:token, lever:company or
+          ashby:company from the employer’s public board URL. Each scan rotates
+          through 12 boards. Listings are capped at 150 matches per board and
+          500 displayed. Verify eligibility and closing dates on the original
+          page.
         </p>
         <div className="panels">
           {Object.entries({
@@ -77,9 +92,9 @@ function Setup({ p, files, run }) {
           ))}
         </div>
         <p>
-          Leave filters blank to include all. Graduation year filters out
-          descriptions mentioning only other years. Early career and year
-          matching are estimates.
+          Leave filters blank to include all. Only explicit graduation
+          references are considered for the year filter. Eligibility is
+          estimated. Verify the original listing.
         </p>
         <label>
           Verified experience and education
@@ -107,8 +122,22 @@ function Setup({ p, files, run }) {
         </div>
         <p>Upload PDFs in Outreach → Résumés.</p>
         <label>
-          <input type="checkbox" name="early" defaultChecked={p?.early} /> Early
-          career titles only
+          Minimum matching skills · 0 for any
+          <input
+            type="number"
+            min={0}
+            max={20}
+            name="minSkills"
+            defaultValue={p?.minSkills || 0}
+          />
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            name="early"
+            defaultChecked={p?.early ?? true}
+          />{" "}
+          Fresher and internship signals in title or description
         </label>
         <label>
           <input
@@ -139,15 +168,20 @@ function Card({ j, account, files, run }) {
       <header>
         <div>
           <p>
-            {j.company} · {j.location} · {j.board.split(":")[0]}
+            {j.company} · {j.location} ·{" "}
+            {j.board.startsWith("https:")
+              ? new URL(j.board).hostname
+              : j.board.split(":")[0]}
           </p>
           <h2>{j.title}</h2>
+          <p>Destination · {new URL(j.url).hostname}</p>
         </div>
         <b className="text-emerald-300">
           {j.delivery || j.tracked || (!j.read ? "New" : "Viewed")}
         </b>
       </header>
       <p>
+        {j.fresher ? "Fresher signal · " : ""}
         {j.score !== null ? j.score + "% of your skills mentioned · " : ""}
         {j.matched.join(", ")} {j.yearMatch ? "· Year mentioned" : ""}
       </p>
@@ -163,7 +197,7 @@ function Card({ j, account, files, run }) {
           href={j.url}
           onClick={() => action("read")}
         >
-          Employer application ↗
+          Open listing / apply ↗
         </a>
         {!j.tracked && (
           <button onClick={() => action("save")}>Save to board</button>
@@ -233,6 +267,15 @@ function Card({ j, account, files, run }) {
               ? "Unverified addresses in listing: " + suggested.join(", ")
               : ""}
           </p>
+          {suggested.length > 0 && (
+            <div className="actions">
+              {[...new Set(suggested)].map((email) => (
+                <button key={email} type="button" onClick={() => to(email)}>
+                  Use {email}
+                </button>
+              ))}
+            </div>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -373,6 +416,10 @@ export default function Discover() {
         <div>
           <h1>Job discovery</h1>
           <p>
+            Import sources under Watchlist &amp; application profile. Scans
+            never apply for you.
+          </p>
+          <p>
             {unseen.length} new matches ·{" "}
             {account?.scanAt
               ? new Date(account.scanAt).toLocaleString()
@@ -407,6 +454,38 @@ export default function Discover() {
       </div>
       <Setup p={account?.search} files={files} run={run} />
       <p>{account?.scanSummary}</p>
+      {!!account?.search?.boards?.length && (
+        <details>
+          <summary>
+            {account.search.boards.length} saved sources · next scan starts at{" "}
+            {(account.scanCursor || 0) + 1}
+          </summary>
+          <p>
+            Public site scans sample up to 12 linked roles. Dynamic and sign-in
+            pages may require manual checks. Listings disappear after 24 hours
+            without a successful refresh.
+          </p>
+          <div className="max-h-64 overflow-y-auto">
+            {account.search.boards.map((b, i) => (
+              <p key={b}>
+                {i + 1}.{" "}
+                {b.startsWith("https://") ? (
+                  <a
+                    className="underline"
+                    href={b}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {b}
+                  </a>
+                ) : (
+                  b
+                )}
+              </p>
+            ))}
+          </div>
+        </details>
+      )}
       {(busy || msg) && (
         <div className="notice sticky top-16 z-10" role="status">
           {busy ? "Working…" : msg}

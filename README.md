@@ -255,3 +255,22 @@ Use Apply by email only for employer-authorized inboxes. Confirm the address, PD
 Delivery settings now allow 1 to 100 daily reservations, default 10. Fast background processing is opt-in. The API checks every 15 seconds while awake and respects the per-account interval, pauses, working hours and daily budget. The existing scheduled worker handles replies and reminders and can resume work after sleep. Free hosting cannot guarantee exact timing. Send now still processes up to 50 sequential requests in an open tab. Existing approved mail remains eligible under your settings.
 
 Reply signals use thread metadata and subjects only. Explicit opt-outs detected in subjects block the address. Review messages manually for body-only opt-outs or deadlines, then use Do not contact or set a follow-up in Applications. Subject classifications can be wrong. Interview signals can advance linked applied or screening entries. Outreach analytics supports comparison by week, reply signal and subject. The Jobs dashboard shows current stage totals.
+
+### Import company and listing sources
+
+In Jobs → Watchlist & application profile, choose a CSV, TSV or XLSX (first worksheet, 2 MiB maximum), or paste rows copied from a table. For a private Notion database, export CSV and import the extracted file. The import is a snapshot. Only add public, permitted career and listing URLs. A private Notion page link does not grant HireTrack workspace access.
+
+Example:
+
+```csv
+Company Name,Career Link
+Razorpay,https://job-boards.greenhouse.io/razorpaysoftwareprivatelimited
+HireDoor,https://hiredoor.in/jobs/freshers
+Rezifi,https://rezifi.com/careers
+```
+
+Check the preview, add to your watchlist, choose fresher filtering and minimum skills, then save preferences. The name-only shortcut recognizes a small built-in directory. Add a direct career link for unresolved names. Importing does not verify company ownership. The next scan starts at the first source. The existing scheduler rotates through up to 12 sources per check.
+
+Public HTTPS sources are checked for JobPosting data, supported ATS links and a bounded sample of up to 12 same-site job detail links. JS-only pages, login walls and some custom boards need manual checks. Each scan may cover only part of a site. Matches require your selected skill count, role and location terms. Internship, fresher, seniority and graduation signals are estimates. Results need a refresh within 24 hours. Check location, eligibility and deadlines on the listing.
+
+Scans never submit. Review the official posting before using the Gmail action or Chrome helper. HireDoor and Rezifi are also supported by the helper when a compatible application form is present. Third-party redirects may require manual submission. Keep the helper updated using chrome://extensions → Reload after pulling code.

@@ -10,10 +10,12 @@ async function setup() {
       "boards.greenhouse.io",
       "jobs.lever.co",
       "jobs.ashbyhq.com",
+      "hiredoor.in",
+      "rezifi.com",
     ].includes(url.hostname);
   $("#destination").textContent = allowed
     ? tab.title + " · " + url.hostname
-    : "Open an application on Greenhouse, Lever or Ashby.";
+    : "Open a supported employer application form.";
   let { candidate } = await chrome.storage.local.get("candidate");
   const show = () => {
     $("#summary").textContent = candidate
@@ -105,6 +107,14 @@ async function populate(c, expected, submit) {
   if (forms.length !== 1)
     return "Open the application form first. Embedded forms require manual entry.";
   const form = forms[0];
+  if (
+    ![...form.elements].some(
+      (e) => e.type === "file" && /resume|résumé|cv/i.test(label(e)),
+    )
+  )
+    return "Open a résumé application form first. No details shared.";
+  if (new URL(form.action).origin !== location.origin)
+    return "Review this external form manually.";
   if (form.dataset.hiretrackAttempt)
     return "Submission already attempted. Check for confirmation.";
   const fields = {

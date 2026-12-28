@@ -4,6 +4,7 @@ const { Account, Lead, CV } = require("./models");
 const Application = require("../schema/Application");
 const { contact, line } = require("./content");
 const { generate } = require("./gemini");
+const { imports, board: normalizeBoard, website } = require("./sources");
 const router = require("express").Router();
 const id = z.string().regex(/^[a-f0-9]{24}$/i);
 const schema = new Schema(
@@ -35,8 +36,21 @@ const endpoints = {
 };
 const config = z.object({
   boards: z
-    .array(z.string().regex(/^(greenhouse|lever|ashby):[a-zA-Z0-9_-]{1,90}$/))
+    .array(
+      z
+        .string()
+        .max(800)
+        .transform((v, ctx) => {
+          try {
+            return normalizeBoard(v);
+          } catch {
+            ctx.addIssue({ code: "custom", message: "Invalid source" });
+            return z.NEVER;
+          }
+        }),
+    )
     .max(350),
+  minSkills: z.coerce.number().int().min(0).max(20).default(0),
   roles: line,
   places: line,
   skills: z.string().max(1000),
@@ -65,21 +79,37 @@ const words = (s) =>
     .filter(Boolean);
 function rank(job, p) {
   const text = (job.title + " " + job.description).toLowerCase();
-  const skills = words(p.skills);
-  const matched = skills.filter((x) => text.includes(x));
+  const skills = [...new Set(words(p.skills))];
+  const matched = skills.filter((x) =>
+    new RegExp(
+      "(^|[^a-z0-9])" +
+        x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+        "(?=$|[^a-z0-9])",
+      "i",
+    ).test(text),
+  );
   const ai =
     /\b(ai|ml|genai|llm|machine learning|artificial intelligence|rag|nlp)\b/i.test(
       job.title,
     );
-  const years = text.match(/\b20[2-3]\d\b/g) || [];
+  const years = [
+    ...text.matchAll(
+      /(?:graduat(?:e|ing|ion)|batch|class of|pass(?:ing)?[ -]?out)[^.!?\n]{0,36}?(20[2-3]\d)(?:\s*(?:or|and|[-,\/])\s*(20[2-3]\d))?/gi,
+    ),
+  ]
+    .flatMap((m) => m.slice(1))
+    .filter(Boolean);
   const fit = !p.year || !years.length || years.includes(p.year);
   const junior =
-    /intern|graduate|fresher|entry.level|junior|associate|university|campus|engineer (i|1)\b|new grad/i.test(
-      job.title,
-    );
+    /\b(intern(?:ship)?s?|graduates?|freshers?|entry.level|junior|new grad|trainee|campus hiring|no (?:prior )?experience|0\s*(?:to|[-–])\s*[012]\s*(?:yrs?|years?))\b/i.test(
+      text,
+    ) || /\b(engineer (i|1)|associate)\b/i.test(job.title);
   const senior =
-    /\b(senior|sr|lead|staff|principal|director|manager|architect)\b/i.test(
+    /\b(senior|sr|lead|staff|principal|director|manager|architect|ii|iii)\b/i.test(
       job.title,
+    ) ||
+    /\b(?:[2-9]|\d{2})(?:\+|\s*(?:to|[-–])\s*\d+)?\s*(?:years?|yrs?)\s+(?:of )?(?:relevant |professional |industry |work |hands.on )*experience\b/i.test(
+      text.replace(/0\s*(?:to|[-–])\s*2\s*years?/g, ""),
     );
   const accepts = (list, value) =>
     !words(list).length ||
@@ -89,7 +119,9 @@ function rank(job, p) {
       accepts(p.roles, job.title) &&
       accepts(p.places, job.location) &&
       (!p.early || (junior && !senior)) &&
+      matched.length >= (p.minSkills || 0) &&
       fit,
+    fresher: junior && !senior,
     matched,
     score: skills.length
       ? Math.round((100 * matched.length) / skills.length)
@@ -172,22 +204,26 @@ async function scan(owner, manual = false, loader = load) {
     processed = 0;
   async function one(board) {
     try {
-      const rows = (await loader(board)).filter((j) => rank(j, p).eligible);
-      const ops = rows
-        .slice(0, 150)
-        .map((j) => ({
-          updateOne: {
-            filter: { owner, key: j.key },
-            update: { $set: { ...j, seen: now, closed: false } },
-            upsert: true,
-          },
-        }));
+      const source = board.startsWith("https://")
+        ? await website(board, p, loader)
+        : await loader(board);
+      const rows = source.filter((j) => rank(j, p).eligible);
+      if (board.startsWith("https://") && !source.length)
+        throw Error("No listings");
+      const ops = rows.slice(0, 150).map((j) => ({
+        updateOne: {
+          filter: { owner, key: j.key },
+          update: { $set: { ...j, seen: now, closed: false } },
+          upsert: true,
+        },
+      }));
       if (ops.length)
         added += (await Job.bulkWrite(ops, { ordered: false })).upsertedCount;
-      await Job.updateMany(
-        { owner, board, seen: { $lt: now } },
-        { $set: { closed: true } },
-      );
+      if (!board.startsWith("https://"))
+        await Job.updateMany(
+          { owner, board, seen: { $lt: now } },
+          { $set: { closed: true } },
+        );
       processed++;
     } catch {
       failed.push(board);
@@ -197,10 +233,15 @@ async function scan(owner, manual = false, loader = load) {
     await Promise.all(batch.slice(i, i + 3).map(one));
   const summary =
     processed +
-    " boards checked · " +
+    " sources checked · " +
     added +
     " new matches" +
-    (failed.length ? " · Failed: " + failed.join(", ") : "");
+    (failed.length
+      ? " · Failed: " +
+        failed
+          .map((f) => (f.startsWith("https:") ? new URL(f).hostname : f))
+          .join(", ")
+      : "");
   await Account.updateOne(
     { owner, scanAfter: a.scanAfter },
     {
@@ -232,6 +273,7 @@ router.get("/alerts", async (req, res) => {
     closed: { $ne: true },
     hidden: { $ne: true },
     createdAt: { $gte: new Date(Date.now() - 86400000) },
+    seen: { $gte: new Date(Date.now() - 86400000) },
   });
   res.json({ count });
 });
@@ -239,10 +281,11 @@ router.get("/", async (req, res) => {
   const owner = req.userId;
   const a = await Account.findOne(
     { owner },
-    "search scanSummary scanAt sender paused",
+    "search scanCursor scanSummary scanAt sender paused",
   );
   const p = a?.search || {};
   const jobs = await Job.find({
+    seen: { $gte: new Date(Date.now() - 86400000) },
     owner,
     board: { $in: p.boards || [] },
     closed: { $ne: true },
@@ -261,7 +304,7 @@ router.get("/", async (req, res) => {
   res.json({
     account: a,
     files: await CV.find({ owner }, "label"),
-    jobs: jobs
+    jobs: [...new Map(jobs.map((j) => [j.url, j])).values()]
       .map((j) => ({
         ...j,
         ...rank(j, p),
@@ -271,6 +314,19 @@ router.get("/", async (req, res) => {
       .filter((j) => j.eligible),
     stats: apps.map((x) => x.status),
   });
+});
+router.post("/import", async (req, res) => {
+  try {
+    const data = await imports(req.body);
+    res.json(data);
+  } catch {
+    res
+      .status(400)
+      .json({
+        message:
+          "Check file format. Use a CSV, pasted table or XLSX with up to 1,000 rows and 2 MiB.",
+      });
+  }
 });
 router.post("/settings", async (req, res) => {
   const p = config.parse(req.body);
@@ -356,15 +412,14 @@ router.post("/:id", async (req, res) => {
     a.paused ||
     process.env.OUTREACH_ENABLED !== "true"
   )
-    return res
-      .status(409)
-      .json({
-        message:
-          "Enable delivery and confirm the employer accepts email applications.",
-      });
+    return res.status(409).json({
+      message:
+        "Enable delivery and confirm the employer accepts email applications.",
+    });
   if (
     Date.now() - job.seen.getTime() > 86400000 ||
-    !p.boards?.includes(job.board)
+    !p.boards?.includes(job.board) ||
+    !rank(job, p).eligible
   )
     return res
       .status(409)
@@ -376,12 +431,10 @@ router.post("/:id", async (req, res) => {
   const body = z.string().trim().min(20).max(4000).parse(req.body.body);
   const subject = line.min(1).parse(req.body.subject);
   if (await Lead.exists({ owner, $or: [{ email }, { source: job.url }] }))
-    return res
-      .status(409)
-      .json({
-        message:
-          "Address or role already in Outreach. Review it there to avoid duplicate contact.",
-      });
+    return res.status(409).json({
+      message:
+        "Address or role already in Outreach. Review it there to avoid duplicate contact.",
+    });
   const lead = await Lead.create({
     _id: job._id,
     owner,
