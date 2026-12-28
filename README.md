@@ -4,6 +4,27 @@ Search public job boards, review matched openings, apply by email or on an emplo
 
 **[Open the job search and application guide](JOB_SEARCH.md)** · [Check performance](JOB_SEARCH.md#measure-performance) · [Troubleshoot](JOB_SEARCH.md#troubleshoot) · [Chrome helper](Assistant/README.md)
 
+## 4.0 private beta
+
+Open **Plans** to see your account ID, remaining allowances and upgrade requests. Requests are reviewed manually. No checkout, price, paid subscription or new infrastructure is configured.
+
+| Daily allowance | Free | Pro | Premium |
+|---|---:|---:|---:|
+| Job search batches | 4 | 16 | 48 |
+| AI units when enabled | 2 | 10 | 25 |
+
+A job scan rotates through up to 12 sources. Scheduled and manual scans share a counter. These are ceilings, not guaranteed scan frequencies. Saved lists survive downgrades. One AI unit is reserved per attempted contact draft, job fit comparison or application answer. Retries can make multiple provider calls. Usage resets at midnight India time. Changing plans keeps today's usage. Email limits are independent.
+
+### Owner setup
+
+1. Test against a separate database with no live mailbox connected. Sign in to your own existing account. Copy its MongoDB users collection _id as 24 lowercase hex digits. Verify the account yourself because registration email addresses are unverified.
+2. Set `HIRETRACK_OWNER_ID` on the backend and any separate worker. Never expose server secrets in Vite. The owner gets Premium. Without this value nobody can approve upgrades and all unassigned accounts get Free.
+3. Leave `HIRETRACK_SHARED_AI=false`. Only the owner can use configured Gemini credentials. For zero provider calls remove the Gemini key from the environment. Quotas do not cap external costs. Keep provider billing disabled and monitor hosting, database and scheduler allowances.
+4. Set `HIRETRACK_SIGNUPS=closed` to stop new registrations. Unset means open. Existing accounts can still sign in. This switch does not restrict existing users. Keep the beta small until email verification, recovery and abuse controls are in place.
+5. Deploy matching backend and frontend versions. In a separate browser session, have a member request Pro. Check **Plans → Manage access** as owner, verify their account ID in the database if necessary, then choose **Set Pro** or **Decline**. The member can refresh Plans to confirm. Use **Set Free** to revoke access. Grants persist until changed.
+6. To roll back, restore both previous deployments. No existing data needs to be removed. Older versions do not enforce these quotas.
+
+
 ## Using the deployed app
 
 1. In **Outreach → Résumés**, upload your PDF.

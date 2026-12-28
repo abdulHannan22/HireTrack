@@ -24,6 +24,7 @@ app.get("/health", (_, res) =>
 app.get("/", (req, res) => res.json({ message: "HireTrack API is running" }));
 
 app.use("/auth", authRoutes);
+app.use("/account", require("./plans").router);
 app.use("/applications", applicationRoutes);
 
 app.use((req, res) => res.status(404).json({ message: "Route not found" }));

@@ -35,7 +35,7 @@ router.get("/", async (req, res) => {
     files,
     leads,
     sources: Object.keys(sources()),
-    ai: !!(process.env.GEMINI_MODEL && process.env.GEMINI_API_KEY),
+    ai: require("../plans").aiEnabled(owner),
   });
 });
 router.use("/jobs", require("./jobs").router);
@@ -144,6 +144,8 @@ router.post("/watch", async (req, res) => {
 });
 router.post("/match", async (req, res) => {
   const data = z.object({ pitch: text, job: text }).parse(req.body);
+  const blocked = await require("../plans").reserve(req.userId, "ai");
+  if (blocked) return res.status(429).json({ message: blocked });
   const answer = await generate(
     data,
     "Compare the candidate pitch to the job description. Give a short fit assessment, matching skills, gaps and one next step. Never invent facts.",
@@ -295,6 +297,17 @@ router.post("/draft", async (req, res) => {
     _id: { $in: s.ids },
     status: { $in: ["new", "draft"] },
   });
+  if (s.ai && leads.length) {
+    const blocked = await require("../plans").reserve(
+      owner,
+      "ai",
+      leads.length,
+    );
+    if (blocked)
+      return res
+        .status(429)
+        .json({ message: blocked + " Turn off AI to draft without it." });
+  }
   const pitches = await draftPitches(leads, s);
   let saved = 0,
     fallback = 0;

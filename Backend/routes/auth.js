@@ -19,6 +19,7 @@ const signinSchema = z.object({
 });
 
 router.post("/signup", async (req, res) => {
+  if (process.env.HIRETRACK_SIGNUPS === "closed") return res.status(403).json({message:"Beta registration is currently closed."});
   const result = signupSchema.safeParse(req.body);
   if (!result.success) {
     return res.status(400).json({ message: result.error.issues[0].message });

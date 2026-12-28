@@ -193,6 +193,14 @@ async function scan(owner, manual = false, loader = load) {
     { returnDocument: "after" },
   );
   if (!a) return "No boards available or a scan just ran. Wait 90 seconds.";
+  const blocked = await require("../plans").reserve(owner, "scans");
+  if (blocked) {
+    await Account.updateOne(
+      { owner, scanAfter: a.scanAfter },
+      { $set: { scanAt: now, scanSummary: blocked } },
+    );
+    return blocked;
+  }
   const p = a.search,
     boards = p.boards,
     start = (a.scanCursor || 0) % boards.length;
@@ -320,12 +328,10 @@ router.post("/import", async (req, res) => {
     const data = await imports(req.body);
     res.json(data);
   } catch {
-    res
-      .status(400)
-      .json({
-        message:
-          "Check file format. Use a CSV, pasted table or XLSX with up to 1,000 rows and 2 MiB.",
-      });
+    res.status(400).json({
+      message:
+        "Check file format. Use a CSV, pasted table or XLSX with up to 1,000 rows and 2 MiB.",
+    });
   }
 });
 router.post("/settings", async (req, res) => {
@@ -359,6 +365,12 @@ router.post("/:id", async (req, res) => {
   }
   if (action === "answer") {
     const question = line.min(1).parse(req.body.question);
+    const blocked = await require("../plans").reserve(owner, "ai");
+    if (blocked)
+      return res.json({
+        answer: p.pitch || "Add verified profile details first.",
+        message: blocked,
+      });
     try {
       return res.json({
         answer: await generate(
