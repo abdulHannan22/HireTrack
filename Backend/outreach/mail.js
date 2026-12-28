@@ -91,6 +91,22 @@ function classify(messages) {
       automated = true;
       continue;
     }
+    const subject = (h.subject || "").replace(/^re:\s*/i, "");
+    for (const [tag, pattern] of [
+      ["unsubscribe", /unsubscribe|remove me|stop emailing|do not contact/i],
+      [
+        "rejection",
+        /not selected|not moving forward|unsuccessful|application declined/i,
+      ],
+      [
+        "interview",
+        /interview invitation|schedule (an |your )?interview|interview slot/i,
+      ],
+      ["assessment", /assessment|coding test|online test/i],
+      ["resume", /send (us )?(your )?(résumé|resume|cv)/i],
+      ["received", /application received|thank you for applying/i],
+    ])
+      if (pattern.test(subject)) return tag;
     return "reply";
   }
   return automated ? "auto" : false;

@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const { randomUUID } = require("node:crypto");
 const { Queue, Worker } = require("bullmq");
 
+const Application = require("../schema/Application");
 const { Account, CV, Lead } = require("./models");
 const mail = require("./mail");
 const { windowAt } = require("./content");
@@ -23,18 +24,32 @@ async function check(lead, users, now) {
         ...(received
           ? {
               status:
-                received === "bounce"
-                  ? "bounced"
-                  : received === "auto"
-                    ? "auto-reply"
-                    : "replied",
+                received === "unsubscribe"
+                  ? "blocked"
+                  : received === "bounce"
+                    ? "bounced"
+                    : received === "auto"
+                      ? "auto-reply"
+                      : "replied",
               responseKind: received,
-              ...(received === "reply" ? { replied: now } : {}),
+              replyLabel: received,
+              ...(!["auto", "bounce", "unsubscribe"].includes(received)
+                ? { replied: now }
+                : {}),
             }
           : {}),
       },
     },
   );
+  if (received === "interview" && lead.application)
+    await Application.updateOne(
+      {
+        _id: lead.application,
+        user_id: lead.owner,
+        status: { $in: ["applied", "screening"] },
+      },
+      { $set: { status: "interview" } },
+    );
   return received;
 }
 async function tick(account, now = new Date()) {
@@ -77,7 +92,17 @@ async function deliver(account, users, now, day, item) {
     ...match,
     campaign: { $nin: account.holds || [] },
     due: { $lte: now },
-    ...(item ? { _id: item.id, updatedAt: item.updatedAt, status: "queued", sent: null } : { $or: [{ status: "queued" }, { status: "sent", follow: { $gt: "" } }] }),
+    ...(item
+      ? {
+          _id: item.id,
+          updatedAt: item.updatedAt,
+          status: "queued",
+          sent: null,
+        }
+      : {
+          direct: { $ne: true },
+          $or: [{ status: "queued" }, { status: "sent", follow: { $gt: "" } }],
+        }),
   }).sort({ due: 1 });
   if (!lead) return;
   if (lead.sent && (await check(lead, users, now))) return;
@@ -144,6 +169,26 @@ async function deliver(account, users, now, day, item) {
           due: new Date(+now + (account.prefs?.days || 7) * 86400000),
         };
     await Lead.updateOne({ _id: lead.id, status: "sending" }, { $set: result });
+    if (lead.direct && lead.application) {
+      await Application.updateOne(
+        {
+          _id: lead.application,
+          user_id: owner,
+          status: { $in: ["wishlist", "applied"] },
+        },
+        {
+          $setOnInsert: {
+            company: lead.company,
+            role_title: lead.role,
+            job_url: lead.source,
+            location: lead.location,
+            work_mode: /remote/i.test(lead.location) ? "remote" : null,
+          },
+          $set: { status: "applied", applied_at: now },
+        },
+        { upsert: true },
+      ).catch(() => console.error("Email sent. Check board synchronization."));
+    }
     return "sent";
   } catch {
     await Lead.updateOne(
@@ -166,6 +211,14 @@ async function sweep() {
     );
     if (claimed) await require("./discovery").scan(claimed);
   }
+  await Lead.updateMany(
+    {
+      direct: true,
+      status: "queued",
+      updatedAt: { $lt: new Date(Date.now() - 600000) },
+    },
+    { $set: { status: "draft", direct: false } },
+  );
   await Lead.updateMany(
     { status: "sending", updatedAt: { $lt: new Date(Date.now() - 600000) } },
     { $set: { status: "uncertain" } },
@@ -193,6 +246,37 @@ async function sweep() {
       console.error(
         "Outreach paused after provider or database error",
         account.id,
+      );
+    }
+  }
+}
+async function background() {
+  if (
+    process.env.OUTREACH_ENABLED !== "true" ||
+    process.env.LOCAL_TEST_MODE === "true"
+  )
+    return;
+  const now = new Date();
+  for await (const a of Account.find({
+    "prefs.background": true,
+    paused: false,
+    token: { $exists: true },
+    $or: [{ next: null }, { next: { $lte: now } }],
+  }).cursor()) {
+    const { open, day } = windowAt(new Date(), a.prefs);
+    if (!open || (a.day === day && a.count >= a.prefs.daily)) continue;
+    if (
+      await Lead.exists({
+        owner: a.owner,
+        sender: a.sender,
+        status: "queued",
+        direct: { $ne: true },
+        due: { $lte: now },
+        campaign: { $nin: a.holds || [] },
+      })
+    ) {
+      await deliver(a, mail.client(a), new Date(), day).catch(() =>
+        console.error("Background delivery interrupted"),
       );
     }
   }
@@ -229,4 +313,4 @@ async function sendNow(account, item) {
   const now = new Date();
   return deliver(account, mail.client(account), now, windowAt(now).day, item);
 }
-module.exports = { tick, sweep, spacing, sendNow };
+module.exports = { tick, sweep, spacing, background, sendNow };

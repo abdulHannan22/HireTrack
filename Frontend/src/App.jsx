@@ -1,3 +1,4 @@
+import Discover from "./pages/Discover";
 import Outreach from "./pages/Outreach";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
@@ -26,6 +27,7 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          <Route path="/jobs" element={<ProtectedRoute><Layout><Discover /></Layout></ProtectedRoute>} />
           <Route path="/outreach" element={<ProtectedRoute><Layout><Outreach /></Layout></ProtectedRoute>} />
           {/* Public routes */}
           <Route path="/login" element={<Login />} />

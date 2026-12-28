@@ -8,6 +8,11 @@ function scoped(name, fields, unique) {
 const Account = scoped(
   "OutreachAccount",
   {
+    search: Object,
+    scanAfter: Date,
+    scanCursor: Number,
+    scanAt: Date,
+    scanSummary: String,
     watch: [String],
     holds: [String],
     prefs: { type: Object },
@@ -36,6 +41,8 @@ const CV = scoped(
 const Lead = scoped(
   "OutreachLead",
   {
+    direct: Boolean,
+    replyLabel: String,
     company: String,
     email: String,
     name: String,

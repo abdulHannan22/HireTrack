@@ -25,7 +25,7 @@ router.get("/", async (req, res) => {
   const [account, files, leads] = await Promise.all([
     Account.findOne(
       { owner },
-      "sender paused watch coreEmail holds prefs templates lastScan lastTick testMode next",
+      "sender paused watch coreEmail holds prefs templates lastScan lastTick testMode next count day",
     ),
     CV.find({ owner }, "label"),
     Lead.find({ owner }).sort({ createdAt: -1 }).lean(),
@@ -38,6 +38,7 @@ router.get("/", async (req, res) => {
     ai: !!(process.env.GEMINI_MODEL && process.env.GEMINI_API_KEY),
   });
 });
+router.use("/jobs", require("./jobs").router);
 router.use(require("./manage"));
 router.post("/core-email", async (req, res) => {
   const coreEmail = z
@@ -223,6 +224,19 @@ router.post("/import", async (req, res) => {
     const result = contact.safeParse(row);
     if (result.success) unique.set(result.data.email, result.data);
     else invalid++;
+  }
+  const domains = new Map();
+  for (const [company, url] of Object.entries(sources())) {
+    if (URL.canParse(url))
+      domains.set(
+        new URL(url).hostname.replace(/^(www|careers|jobs)\./, ""),
+        company,
+      );
+  }
+  for (const item of unique.values()) {
+    const domain = item.email.split("@")[1];
+    if (!item.company && domains.has(domain))
+      item.company = domains.get(domain);
   }
   const ops = [...unique.values()].map((item) => ({
     updateOne: {

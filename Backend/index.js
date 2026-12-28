@@ -8,7 +8,10 @@ const applicationRoutes = require("./routes/applications");
 
 const app = express();
 
-app.post("/internal/outreach/sweep", require("./outreach/scheduled").scheduled());
+app.post(
+  "/internal/outreach/sweep",
+  require("./outreach/scheduled").scheduled(),
+);
 app.use(cors({ origin: process.env.CLIENT_URL || "*" }));
 app.use("/outreach", require("./outreach/routes"));
 app.use(express.json());
@@ -34,6 +37,18 @@ const PORT = process.env.PORT || 3001;
 async function start() {
   services.required("JWT_SECRET");
   await services.mongo();
+  let running = false;
+  setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      await require("./outreach/worker").background();
+    } catch {
+      console.error("Check background delivery configuration");
+    } finally {
+      running = false;
+    }
+  }, 15000).unref();
   app
     .listen(PORT, () =>
       console.log("MongoDB connected. API listening on port " + PORT),

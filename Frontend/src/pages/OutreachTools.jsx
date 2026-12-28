@@ -10,10 +10,12 @@ export function Settings({ account, submit, post }) {
       </p>
       <form
         key={JSON.stringify(p)}
-        onSubmit={submit((v) => post("/settings", v))}
+        onSubmit={submit((v) =>
+          post("/settings", { ...v, background: v.background === "on" }),
+        )}
       >
         {[
-          ["daily", "Daily limit", 1, 50, 10],
+          ["daily", "Daily limit", 1, 100, 10],
           ["interval", "Seconds between sends", 30, 86400, 1800],
           ["start", "Start hour · IST", 0, 23, 10],
           ["end", "End hour · IST", 1, 24, 16],
@@ -31,6 +33,15 @@ export function Settings({ account, submit, post }) {
             />
           </label>
         ))}
+        <label>
+          <input
+            name="background"
+            type="checkbox"
+            defaultChecked={p.background}
+          />{" "}
+          Process approved mail at this interval while the server is awake.
+          Scheduled checks continue during sleep.
+        </label>
         <button>Save settings</button>
       </form>
     </details>
@@ -295,14 +306,23 @@ export function Analytics({ leads, files }) {
   const counts = new Map();
   for (const x of leads) {
     const label =
-      (by === "day"
+      (by === "week"
         ? x.sent &&
-          new Date(x.sent).toLocaleDateString("en-IN", {
-            timeZone: "Asia/Kolkata",
-          })
-        : by === "resume"
-          ? files.find((f) => f._id === x.cv)?.label
-          : x[by]) || "Unassigned";
+          new Date(
+            Math.floor((Date.parse(x.sent) + 345600000) / 604800000) *
+              604800000 -
+              345600000,
+          )
+            .toISOString()
+            .slice(0, 10)
+        : by === "day"
+          ? x.sent &&
+            new Date(x.sent).toLocaleDateString("en-IN", {
+              timeZone: "Asia/Kolkata",
+            })
+          : by === "resume"
+            ? files.find((f) => f._id === x.cv)?.label
+            : x[by]) || "Unassigned";
     const v = counts.get(label) || [0, 0, 0, 0, 0];
     if (x.sent) v[0]++;
     if (x.replied) v[1]++;
@@ -325,6 +345,9 @@ export function Analytics({ leads, files }) {
           "location",
           "resume",
           "draftSource",
+          "subject",
+          "replyLabel",
+          "week",
           "day",
         ].map((k) => (
           <option key={k}>{k}</option>

@@ -277,18 +277,37 @@ test(
     assert.equal(await Lead.countDocuments({ status: "uncertain" }), 1);
     assert.equal((await Account.findOne({ owner })).paused, true);
     // Direct delivery uses the same claims and daily quota without waiting for cron.
-    t.after(() => { delete process.env.OUTREACH_ENABLED; });
+    t.after(() => {
+      delete process.env.OUTREACH_ENABLED;
+    });
     process.env.OUTREACH_ENABLED = "true";
-    const template = { owner, sender, campaign: "Fast", status: "queued",
-      due: new Date(0), subject: "Test", body: "Hello", cv: reply.cv };
-    const immediate = await Lead.create([0,1,2].map(n => ({
-      ...template, email: "test" + n + "@example.org",
-      ...(n === 2 ? { due: new Date(Date.now() + 86400000) } : {}),
-    })));
-    const send = async n => (await request("/send-now", {
-      id: immediate[n].id, updatedAt: immediate[n].updatedAt,
-    })).status;
-    users.messages.send = async () => ({ data: { threadId: "fast" + ++sends } });
+    const template = {
+      owner,
+      sender,
+      campaign: "Fast",
+      status: "queued",
+      due: new Date(0),
+      subject: "Test",
+      body: "Hello",
+      cv: reply.cv,
+    };
+    const immediate = await Lead.create(
+      [0, 1, 2].map((n) => ({
+        ...template,
+        email: "test" + n + "@example.org",
+        ...(n === 2 ? { due: new Date(Date.now() + 86400000) } : {}),
+      })),
+    );
+    const send = async (n) =>
+      (
+        await request("/send-now", {
+          id: immediate[n].id,
+          updatedAt: immediate[n].updatedAt,
+        })
+      ).status;
+    users.messages.send = async () => ({
+      data: { threadId: "fast" + ++sends },
+    });
     assert.equal(await send(0), "paused");
     await request("/control", { action: "resume" });
     const prefs = { daily: 1, interval: 1800, start: 1, end: 2, days: 7 };
@@ -303,7 +322,63 @@ test(
     await request("/settings", { ...prefs, daily: 50 });
     assert.equal(await send(1), "sent");
     assert.equal(sends, 6);
-
+    const { scan, Job } = require("../outreach/jobs");
+    const settings = {
+      boards: ["ashby:demo"],
+      early: false,
+      skills: "Node",
+      places: "",
+      roles: "",
+      year: "",
+      automatic: true,
+      pitch: "Built APIs",
+      signature: "Test",
+      core: String(reply.cv),
+      ai: "",
+    };
+    await request("/jobs/settings", settings);
+    const sample = async () =>
+      ["one", "two"].map((key) => ({
+        key,
+        board: "ashby:demo",
+        title: "Backend Intern",
+        company: "Demo",
+        location: "India",
+        url: "https://example.org/" + key,
+        description: "Node",
+      }));
+    await scan(owner, true, sample);
+    await Account.updateOne({ owner }, { $unset: { scanAfter: 1 } });
+    await scan(owner, true, sample);
+    assert.equal(await Job.countDocuments({ owner }), 2);
+    const jobs = (await request("/jobs")).jobs;
+    assert.equal(jobs.length, 2);
+    assert.equal(
+      (await request("/jobs", null, new db.Types.ObjectId())).jobs.length,
+      0,
+    );
+    await request("/jobs/" + jobs[0]._id, { action: "save" });
+    await request("/jobs/" + jobs[0]._id, { action: "applied" });
+    const apply = {
+      action: "email",
+      confirmed: true,
+      sender,
+      email: "hr@demo.example",
+      subject: "Backend Intern",
+      body: "Please consider my application.",
+      cv: String(reply.cv),
+    };
+    await request("/jobs/" + jobs[1]._id, apply);
+    assert.equal(sends, 7);
+    assert.equal(
+      await require("../schema/Application").countDocuments({
+        user_id: owner,
+        status: "applied",
+      }),
+      2,
+    );
+    await assert.rejects(request("/jobs/" + jobs[1]._id, apply));
+    assert.equal(sends, 7);
   },
 );
 test("worker interval is configurable with a safe default", () => {
