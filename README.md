@@ -1,63 +1,47 @@
-<!-- Improved README: adds emojis, links, and a quick-start guide -->
-# 🎯 HireTrack
+# HireTrack
 
-HireTrack is a modern job-application tracker that helps users organize, monitor, and optimize their job search. It combines a visual kanban pipeline, analytics, and secure authentication so your job hunt lives in one place.
+Search public job boards, review matched openings, apply by email or on an employer site, and track applications from wishlist to offer.
 
-[Explore the Frontend](Frontend/) • [Explore the Backend](Backend/) • [Open the App (dev)](Frontend/#readme)
+**[Open the job search and application guide](JOB_SEARCH.md)** · [Check performance](JOB_SEARCH.md#measure-performance) · [Troubleshoot](JOB_SEARCH.md#troubleshoot) · [Chrome helper](Assistant/README.md)
 
----
+## Using the deployed app
 
-## 🚀 Quick Start
+1. In **Outreach → Résumés**, upload your PDF.
+2. In **Jobs → Watchlist & application profile**, import companies, set your filters, choose a résumé and save.
+3. Choose **Scan next boards**. Review each listing, employer, graduation year and closing date.
+4. Choose **Save to board** to shortlist. Use **Apply by email** only for a verified application address, or open the employer listing. Confirm successful website submissions before marking them applied.
+5. Update **Applications** and **Board**. Review **Stats** for pipeline progress and **Outreach analytics** for email replies.
 
-1. Clone the repo:
+Scheduled scans discover jobs without submitting applications. Approved outreach can send in the background. [Read the sending modes](JOB_SEARCH.md#send-a-campaign) before enabling delivery.
 
-```bash
+## Feature map
+
+| Area | What you can do |
+| --- | --- |
+| Jobs | Import XLSX, CSV, TSV or pasted lists, including Notion exports. Search Greenhouse, Lever, Ashby and compatible public job pages. Review fresher signals, skill coverage, résumé suggestions and Gemini answers. |
+| Outreach | Connect Gmail, manage contacts, discover recruiting inboxes, compare job fit, save templates, draft campaigns, test a PDF, schedule delivery, track replies and export filtered data. |
+| Board and Applications | Search, filter, sort, edit and move applications, record activity and follow-up dates. |
+| Stats | Inspect current stages, response indicators and the funnel. |
+| Chrome helper | Fill supported fields from a separate local profile and attempt simple form submission on request. |
+
+## Run locally
+
+Use Node 24 and Docker Desktop for a local database. Clone the repository and run these PowerShell commands for a **fresh installation**.
+
+```powershell
 git clone https://github.com/abdulHannan22/HireTrack.git
-cd HireTrack
+Set-Location HireTrack
+if (!(Test-Path Backend/.env)) { Copy-Item Backend/.env.example Backend/.env }
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
 
-2. Start the backend (from `Backend`):
+Set JWT_SECRET in Backend/.env to the generated value for a new installation. Keep existing secrets and databases when upgrading. Leave OUTREACH_ENABLED=false while testing. Set VITE_API_URL=http://localhost:3001 in Frontend/.env for the default local API. Keep credentials out of Git.
 
-```bash
-cd Backend
-npm install
-npm run dev
+```powershell
+node start-local.cjs --init --no-worker
 ```
 
-3. Start the frontend (from `Frontend`):
-
-```bash
-cd Frontend
-npm install
-npm run dev
-```
-
-Tips:
-- Backend runs on `http://localhost:3001` by default.
-- Frontend (Vite) runs on `http://localhost:5173` by default.
-
----
-
-## 📚 Table of Contents
-
-- [Features](#-features)
-- [Tech Stack](#-tech-stack)
-- [Project Structure](#-project-structure)
-- [API Endpoints](#-api-endpoints)
-- [Development Notes](#-development-notes)
-- [Author & Links](#-author--links)
-
----
-
-## ✨ Features
-
-- 🎯 **Job Application Management**: Create, view, update, and delete job postings with ease.
-- 📝 **Applicant Tracking**: Monitor the status of each application through various stages (e.g., Applied, Interview, Offer, Rejected).
-- 📊 **Interactive Dashboard**: Gain insights into your hiring pipeline with an intuitive dashboard.
-- 🔐 **User Authentication & Authorization**: Secure user registration, login, and role-based access control.
-- 📱 **Responsive Design**: Seamless experience across desktop and mobile devices.
-
----
+Use --init only when intentionally creating fresh local storage. For subsequent launches, see [Start the local stack](#start-the-local-stack). For hosted use, see [Scheduled delivery](#scheduled-delivery-on-render-without-redis). For quality checks see [Measure performance](JOB_SEARCH.md#measure-performance).
 
 ## 🛠️ Tech Stack
 
@@ -92,8 +76,7 @@ Authentication:
 ```
 POST /auth/signup
 POST /auth/signin
-POST /auth/logout
-GET  /auth/me
+
 ```
 
 Applications:
@@ -103,6 +86,9 @@ GET    /applications
 POST   /applications
 PUT    /applications/:id
 DELETE /applications/:id
+PATCH  /applications/:id/status
+POST   /applications/:id/activity
+GET    /applications/meta/stats
 ```
 
 See `Backend/routes` for implementation details.
@@ -130,8 +116,8 @@ CLIENT_URL=http://localhost:5173
 
 - Start backend: `cd Backend && npm run dev`
 - Start frontend: `cd Frontend && npm run dev`
-- Run frontend lint: `cd Frontend && npm run lint`
-- Run backend lint: `cd Backend && npm run lint`
+- Build frontend with `npm run build` inside Frontend.
+- Test backend with `npm test` inside Backend.
 
 ---
 
@@ -156,7 +142,7 @@ Use Node 24, Docker Desktop and the repository root. Keep existing Backend/.env 
 node start-local.cjs --no-worker
 ~~~
 
-This starts MongoDB, the API and the UI without scheduled mail. The launcher installs missing dependencies and reuses the existing named Docker containers. Check http://localhost:3001/health and http://localhost:5173/outreach. Review the queue. Stop with Ctrl+C and use the following command to start the full stack including Redis and the delivery worker. Ensure OUTREACH_ENABLED=true first. Previously approved mail may send.
+This starts MongoDB, the API and the UI without the separate Redis worker. Set OUTREACH_ENABLED=false to disable scheduled checks and the API background loop. Preview emails remain real sends. The launcher installs missing dependencies and reuses the existing named Docker containers. Check http://localhost:3001/health and http://localhost:5173/outreach. Review the queue. Stop with Ctrl+C and use the following command to start the full stack including Redis and the delivery worker. Ensure OUTREACH_ENABLED=true first. Previously approved mail may send.
 
 ~~~powershell
 node start-local.cjs
@@ -168,11 +154,11 @@ From Backend run npm run doctor for connection tests without starting a mail wor
 
 ## Recruiter outreach
 
-Open **Outreach** after signing in. The tracker still works without Google, Redis or Gemini. Sending stays off until a worker is running, Gmail is connected, the user resumes delivery and specific drafts have been approved.
+Open **Outreach** after signing in. The tracker still works without Google, Redis or Gemini. Connect Gmail to send. Scheduled campaigns require approved drafts and enabled delivery. Manual previews can send to your own inbox while paused.
 
 ### Local setup
 
-Use Node 22.12+ or Node 24, MongoDB and Redis 7+ with a no-eviction policy. Run these commands from the repository root in separate terminals. For a new installation, copy Backend/.env.example to Backend/.env first. Preserve existing settings when upgrading. Use separate random values for JWT_SECRET and OUTREACH_KEY. Generate each with `openssl rand -base64 32`. Keep both private and share the same configuration between the API and worker.
+Use Node 24 and MongoDB. Only the standalone worker requires Redis 7+ with a no-eviction policy. Run these commands from the repository root in separate terminals. For a new installation, copy Backend/.env.example to Backend/.env first. Preserve existing settings when upgrading. Use separate random values for JWT_SECRET and OUTREACH_KEY. Generate each with `openssl rand -base64 32`. Keep both private and share the same configuration between the API and worker.
 
 ~~~sh
 cd Backend
@@ -197,7 +183,7 @@ Optional Gemini drafting and job fit require GEMINI_API_KEY and a supported GEMI
 1. Add individual recruiting addresses, scan configured sources or import a trusted CSV or XLSX file. Use up to 1,000 rows and 2 MiB. The first worksheet only needs an email header. Optional columns are company, name, role, location, source and note. A note appears verbatim in the message. Duplicates are skipped per account, including blocked contacts.
 2. Upload a PDF up to 2 MiB with a unique label. PDFs are stored in MongoDB. Restrict database access, enable encryption at rest and use a private deployment for your own contacts. Remove unused files after sending.
 3. Select contacts and enter a campaign name, target role, introduction and signature. An imported role overrides the default. Choose a default résumé and optionally a second for AI roles. Drafts can be edited and regenerated. Clear a reminder to disable it. Review every selected draft and recipient before approving. Only use relevant recruiting addresses and respect opt-outs.
-4. Connect Gmail and approve reviewed drafts. Resume delivery when ready. A worker processes the queue even with the browser closed. Run it separately on an always-on host with REDIS_URL and OUTREACH_ENABLED=true. Never use production credentials in preview environments.
+4. Connect Gmail and approve reviewed drafts. Resume delivery when ready. The optional standalone worker processes the queue with the browser closed. Run it on an always-on host with REDIS_URL and OUTREACH_ENABLED=true, or use the scheduled Render workflow below. Never use production credentials in preview environments.
 
 ~~~sh
 cd Backend
@@ -246,7 +232,7 @@ Filter Contacts & messages to queued, select up to 50 and choose Send now. Revie
 
 ## Job discovery and applications
 
-Open Jobs. Enter public board identifiers, one per line, using the company slug in the employer URL. Examples are greenhouse:razorpaysoftwareprivatelimited, lever:weloglobal and ashby:notion. Save your keywords, locations, skills, résumé choices and introduction, then scan. Leave optional filters empty for wider coverage. Add up to 350 boards. Scans rotate through 12 per user, up to three users per scheduled check. Each successful scan stores at most 150 matching results per board. The latest 500 are displayed. Failed boards retain previous listings until expiry after 14 days. An unread counter covers the past 24 hours. Use the original listing to check location, closing date and eligibility. Keyword coverage is a heuristic.
+Open Jobs. Enter public board identifiers, one per line, using the company slug in the employer URL. Examples are greenhouse:razorpaysoftwareprivatelimited, lever:weloglobal and ashby:notion. Save your keywords, locations, skills, résumé choices and introduction, then scan. Leave optional filters empty for wider coverage. Add up to 350 boards. Scans rotate through 12 per user, up to three users per scheduled check. Each successful scan stores at most 150 matching results per board. The latest 500 are displayed. Listings are displayed for up to 24 hours after the last successful sighting. Older records expire from storage after approximately 14 days. An unread counter covers the past 24 hours. Use the original listing to check location, closing date and eligibility. Keyword coverage is a heuristic.
 
 The existing authenticated GitHub workflow also scans opted-in accounts. Configure OUTREACH_CRON_SECRET and OUTREACH_ENABLED as described above. Manual scans work without a scheduler. No automatic submission happens during scans. Daily alerts are in-app. Do not enable delivery until you have reviewed existing queues.
 
