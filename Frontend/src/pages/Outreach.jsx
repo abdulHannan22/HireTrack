@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom";
 import {
   Settings,
   Templates,
@@ -60,7 +61,11 @@ export default function Outreach() {
   const [core, setCore] = useState(false);
   const [selected, select] = useState([]);
   const [limit, setLimit] = useState(100);
-  const [q, search] = useState("");
+  const suggestedEmail = useLocation().state?.email;
+  const [pane, switchPane] = useState("Contacts");
+  const [q, search] = useState(
+    () => new URLSearchParams(location.search).get("company") || "",
+  );
   const [status, filter] = useState("");
   const [notice, say] = useState("");
   const [busy, setBusy] = useState(false);
@@ -275,10 +280,21 @@ export default function Outreach() {
         <header>
           <div>
             <h1>Recruiter outreach</h1>
-            <p>Manage contacts, review messages and track replies.</p>
+            <p>{account?.sender ? (account.paused ? "Delivery paused" : "Delivery enabled") + " · " + account.sender : "Connect Gmail to send messages."}</p>
           </div>
           <button onClick={() => run()}>Refresh</button>
         </header>
+        <div className="actions switches">
+          {["Contacts", "Compose", "Delivery", "Reports"].map((t) => (
+            <button
+              key={t}
+              aria-pressed={pane === t}
+              onClick={() => switchPane(t)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
         <div className="metrics">
           {Object.entries(counts).map(([label, n]) => (
             <section key={label}>
@@ -290,7 +306,7 @@ export default function Outreach() {
         <div role="status" className="notice">
           {busy ? "Working…" : notice}
         </div>
-        <section>
+        <section hidden={pane !== "Delivery" && !!account?.sender}>
           <header>
             <div>
               <h2>{account?.sender || "Connect your Gmail"}</h2>
@@ -343,8 +359,8 @@ export default function Outreach() {
           </p>
         </section>
         <div className="panels">
-          <details>
-            <summary>1 · Add contacts</summary>
+          <details open={!!suggestedEmail} hidden={pane !== "Contacts"}>
+            <summary>Add contacts</summary>
             <form onSubmit={submit((v) => post("/import", v))}>
               <label>
                 Paste up to 1,000 addresses
@@ -358,11 +374,18 @@ export default function Outreach() {
               <button>Import addresses</button>
             </form>
             <form onSubmit={submit((v) => post("/import", { rows: [v] }))}>
-              <input name="company" placeholder="Company (optional)" />
+              <input
+                name="company"
+                defaultValue={
+                  new URLSearchParams(location.search).get("company") || ""
+                }
+                placeholder="Company (optional)"
+              />
               <input
                 required
                 type="email"
                 name="email"
+                defaultValue={suggestedEmail}
                 placeholder="Recruiting email"
               />
               <input name="name" placeholder="First name (optional)" />
@@ -457,8 +480,8 @@ export default function Outreach() {
               </div>
             )}
           </details>
-          <details>
-            <summary>2 · Résumés ({files.length})</summary>
+          <details hidden={pane !== "Compose"}>
+            <summary>Résumés ({files.length})</summary>
             <form
               onSubmit={submit(async ({ label, file }) =>
                 post("/resume", { label, data: await encoded(file) }),
@@ -488,8 +511,8 @@ export default function Outreach() {
               </header>
             ))}
           </details>
-          <details>
-            <summary>3 · Compose campaign</summary>
+          <details hidden={pane !== "Compose"} open={pane === "Compose"}>
+            <summary>Compose campaign</summary>
             <label>
               Message style
               <select
@@ -620,6 +643,7 @@ export default function Outreach() {
                       aiCV: v.aiCV || undefined,
                       ids: initial.map((x) => x._id),
                       ai: !!v.ai,
+                      research: !!v.research,
                       remind: !!v.remind,
                     });
                   })}
@@ -669,6 +693,12 @@ export default function Outreach() {
                     seconds, unfinished drafts use your original pitch.
                     {!ai && " · not configured"}
                   </label>
+                  {ai && (
+                    <label>
+                      <input type="checkbox" name="research" /> Include saved
+                      company research when using Gemini
+                    </label>
+                  )}
                   <button disabled={!initial.length}>
                     Draft for {initial.length} selected
                   </button>
@@ -677,8 +707,8 @@ export default function Outreach() {
             )}
           </details>
         </div>
-        <details>
-          <summary>4 · Job fit</summary>
+        <details hidden={pane !== "Compose"}>
+          <summary>Job fit</summary>
           <form
             onSubmit={submit(async (v) =>
               setFit((await post("/match", v)).answer),
@@ -703,34 +733,40 @@ export default function Outreach() {
           </form>
           <p className="whitespace-pre-wrap">{fit}</p>
         </details>
-        <div className="panels">
-          <section>
-            <h2>Queue progress</h2>
-            <p>
-              {counts.Queued} pending · {sent} sent ·{" "}
-              {
-                leads.filter((x) => ["uncertain", "bounced"].includes(x.status))
-                  .length
-              }{" "}
-              need review
-            </p>
-            <progress max={sent + counts.Queued || 1} value={sent} />
-            <p>
-              {account?.prefs?.background
-                ? "Minimum time between first and last queued send: " +
-                  Math.ceil(
-                    (Math.max(0, counts.Queued - 1) * account.prefs.interval) /
-                      60,
-                  ) +
-                  " min, excluding pauses, daily caps and sleep."
-                : "Use Delivery settings for background processing."}
-            </p>
-          </section>
-          <Settings {...{ account, post, submit }} />
-          <Jobs {...{ post, submit }} />
+        <div hidden={pane !== "Delivery"}>
+          <div className="panels">
+            <section>
+              <h2>Queue progress</h2>
+              <p>
+                {counts.Queued} pending · {sent} sent ·{" "}
+                {
+                  leads.filter((x) =>
+                    ["uncertain", "bounced"].includes(x.status),
+                  ).length
+                }{" "}
+                need review
+              </p>
+              <progress max={sent + counts.Queued || 1} value={sent} />
+              <p>
+                {account?.prefs?.background
+                  ? "Minimum time between first and last queued send: " +
+                    Math.ceil(
+                      (Math.max(0, counts.Queued - 1) *
+                        account.prefs.interval) /
+                        60,
+                    ) +
+                    " min, excluding pauses, daily caps and sleep."
+                  : "Use Delivery settings for background processing."}
+              </p>
+            </section>
+            <Settings {...{ account, post, submit }} />
+            <Jobs {...{ post, submit }} />
+          </div>
+        </div>
+        <div hidden={pane !== "Reports"}>
           <Analytics leads={leads} files={files} />
         </div>
-        {groups.size > 0 && (
+        {pane === "Reports" && groups.size > 0 && (
           <details>
             <summary>Campaign performance</summary>
             {[...groups].map(([name, g]) => (
@@ -739,6 +775,7 @@ export default function Outreach() {
                 <div className="actions">
                   <button
                     onClick={() => {
+                      switchPane("Contacts");
                       search(name);
                       filter("");
                       select([]);
@@ -777,7 +814,18 @@ export default function Outreach() {
             ))}
           </details>
         )}
-        <section>
+        {pane === "Contacts" && (
+          <header>
+            <p>
+              Select contacts, then open Compose. Review drafts here before
+              approving delivery.
+            </p>
+            <button className="primary" onClick={() => switchPane("Compose")}>
+              Compose ({initial.length}) →
+            </button>
+          </header>
+        )}
+        <section hidden={pane === "Reports"}>
           <header>
             <h2>Contacts & messages</h2>
             <button

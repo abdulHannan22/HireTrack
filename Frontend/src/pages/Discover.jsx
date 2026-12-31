@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
 import ImportSources from "./ImportSources";
 import api from "../api/axios";
@@ -22,7 +23,12 @@ const defaults = {
   automatic: true,
 };
 function Setup({ p, files, run }) {
-  const [boards, edit] = useState((p || defaults).boards.join("\n"));
+  const source = useLocation().state?.source;
+  const [boards, edit] = useState(() =>
+    [...new Set([...(p || defaults).boards, ...(source ? [source] : [])])].join(
+      "\n",
+    ),
+  );
   function add(rows) {
     const prev = boards.split(/\s+/).filter(Boolean);
     const unique = [...new Set([...prev, ...rows])];
@@ -34,8 +40,14 @@ function Setup({ p, files, run }) {
     );
   }
   return (
-    <details open={!p}>
+    <details open={!p || !!source}>
       <summary>Watchlist & application profile</summary>
+      {source && (
+        <p>
+          Review the careers URL below, then save preferences to include it in
+          your scans.
+        </p>
+      )}
       <ImportSources onAdd={add} />
       <form
         key={JSON.stringify(p)}
@@ -370,7 +382,9 @@ export default function Discover() {
   const [data, set] = useState(null),
     [busy, wait] = useState(false),
     [msg, say] = useState(""),
-    [q, search] = useState(""),
+    [q, search] = useState(
+      () => new URLSearchParams(location.search).get("company") || "",
+    ),
     [fresh, toggle] = useState(false),
     [limit, more] = useState(20);
   async function run(path, v) {

@@ -6,7 +6,7 @@ export default function Login() {
   const { login, loading, error, clearError } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = location.state?.from?.pathname || "/board";
+  const redirectTo = location.state?.from?.pathname || "/home";
 
   const [form, setForm] = useState({ email: "", password: "" });
 

@@ -22,7 +22,7 @@ export default function Register() {
     e.preventDefault();
     try {
       await register(form.firstname, form.lastname, form.email, form.password);
-      navigate("/account", { replace: true });
+      navigate("/home", { replace: true });
     } catch {
       // error set in AuthContext
     }

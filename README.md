@@ -1,8 +1,19 @@
-# HireTrack 4.0 · Private beta
+# HireTrack 5.0 · Private beta
 
 Track a job search from the first career-page scan to a confirmed application, recruiter reply and interview. Choose the résumé and review each submission. Discovery never applies on your behalf.
 
 [Installation](#run-locally) · [User guide](JOB_SEARCH.md) · [Plans](#40-private-beta) · [Hosting](#deployment) · [Chrome helper](Assistant/README.md) · [Performance](JOB_SEARCH.md#measure-performance)
+
+## The 5.0 workspace
+
+Start on **Home** after signing in. Deploy the frontend and backend from the same revision. This release adds the authenticated /workspace API. No new API keys or services are required.
+
+1. **Today** combines upcoming tasks, overdue application follow-ups, referral and interview counts, and top job matches. Percentages show skill coverage. They do not predict an offer.
+2. **Companies** groups existing applications, contacts, current job matches and activities by normalized company name. Use **+ Company** to save a careers URL and research. Expand a company and choose **Add to watchlist**, review the URL in Jobs and save preferences before scanning. Removing research preserves related records.
+3. **Contact research** highlights unverified recruiting inboxes from matched listings. Review the original posting before adding a contact. Company aliases can produce separate groups. Email-only contacts remain in Outreach.
+4. **Outreach** separates Contacts, Compose, Delivery and Reports. Select contacts, open Compose and choose a PDF. Optionally include saved company facts in Gemini drafts. Check the recipient, sender and message before approving delivery. Pausing is under Delivery.
+5. **Agenda** lets you add, update and delete interviews, referral requests and follow-ups in local time. Link an existing application from the same company. Update referral outcomes or round notes manually. Application reminders come from Applications. Scheduling an item does not send mail, change application status or create calendar invites.
+
 
 ## Using the deployed app
 

@@ -280,6 +280,7 @@ router.post("/draft", async (req, res) => {
       aiCV: id.optional(),
       remind: z.boolean(),
       ai: z.boolean(),
+      research: z.boolean().optional(),
     })
     .parse(req.body);
   if (s.core) {
@@ -307,6 +308,11 @@ router.post("/draft", async (req, res) => {
       return res
         .status(429)
         .json({ message: blocked + " Turn off AI to draft without it." });
+  }
+  if (s.ai && s.research) {
+    const {researchFor,key}=require("../workspace");
+    const facts=await researchFor(owner,leads);
+    for(const lead of leads) lead.companyFacts=facts.get(key(lead.company||""));
   }
   const pitches = await draftPitches(leads, s);
   let saved = 0,

@@ -5,6 +5,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 const links = [
+  { to: "/home", label: "Home", icon: "M3 10L12 3l9 7v11h-6v-7H9v7H3z" },
   { to: "/jobs", label: "Jobs", icon: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14M15 15l6 6" },
   { to: "/outreach", label: "Outreach", icon: "M3 5h18v14H3z M3 5l9 8 9-8" },
   { to: "/board",        label: "Board",        icon: "M4 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5zm0 9a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1zm8-9a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5zm0 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-5z" },
@@ -56,7 +57,7 @@ export default function Navbar() {
               aria-label={label} key={to}
               to={to}
               className={({ isActive }) =>
-                `flex items-center gap-1.5 px-2 md:px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 ${
+                `flex items-center gap-1.5 px-2 md:px-2 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-150 ${
                   isActive
                     ? "bg-white/10 text-white shadow-sm"
                     : "text-gray-500 hover:text-gray-300 hover:bg-white/5"
@@ -68,7 +69,7 @@ export default function Navbar() {
                   <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d={icon} />
                   </svg>
-                  <span className="hidden md:inline">{label}</span>{to==="/jobs"&&alerts>0&&<b title="Unread openings found in the last 24 hours" className="text-emerald-300">{alerts}</b>}
+                  <span className="inline">{label}</span>{to==="/jobs"&&alerts>0&&<b title="Unread openings found in the last 24 hours" className="text-emerald-300">{alerts}</b>}
                 </>
               )}
             </NavLink>
@@ -95,7 +96,7 @@ export default function Navbar() {
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
             </svg>
-            <span className="hidden md:inline">Sign out</span>
+            <span className="inline">Sign out</span>
           </button>
         </div>
 
