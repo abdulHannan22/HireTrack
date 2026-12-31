@@ -1,29 +1,8 @@
-# HireTrack
+# HireTrack 4.0 · Private beta
 
-Search public job boards, review matched openings, apply by email or on an employer site, and track applications from wishlist to offer.
+Track a job search from the first career-page scan to a confirmed application, recruiter reply and interview. Choose the résumé and review each submission. Discovery never applies on your behalf.
 
-**[Open the job search and application guide](JOB_SEARCH.md)** · [Check performance](JOB_SEARCH.md#measure-performance) · [Troubleshoot](JOB_SEARCH.md#troubleshoot) · [Chrome helper](Assistant/README.md)
-
-## 4.0 private beta
-
-Open **Plans** to see your account ID, remaining allowances and upgrade requests. Requests are reviewed manually. No checkout, price, paid subscription or new infrastructure is configured.
-
-| Daily allowance | Free | Pro | Premium |
-|---|---:|---:|---:|
-| Job search batches | 4 | 16 | 48 |
-| AI units when enabled | 2 | 10 | 25 |
-
-A job scan rotates through up to 12 sources. Scheduled and manual scans share a counter. These are ceilings, not guaranteed scan frequencies. Saved lists survive downgrades. One AI unit is reserved per attempted contact draft, job fit comparison or application answer. Retries can make multiple provider calls. Usage resets at midnight India time. Changing plans keeps today's usage. Email limits are independent.
-
-### Owner setup
-
-1. Test against a separate database with no live mailbox connected. Sign in to your own existing account. Copy its MongoDB users collection _id as 24 lowercase hex digits. Verify the account yourself because registration email addresses are unverified.
-2. Set `HIRETRACK_OWNER_ID` on the backend and any separate worker. Never expose server secrets in Vite. The owner gets Premium. Without this value nobody can approve upgrades and all unassigned accounts get Free.
-3. Leave `HIRETRACK_SHARED_AI=false`. Only the owner can use configured Gemini credentials. For zero provider calls remove the Gemini key from the environment. Quotas do not cap external costs. Keep provider billing disabled and monitor hosting, database and scheduler allowances.
-4. Set `HIRETRACK_SIGNUPS=closed` to stop new registrations. Unset means open. Existing accounts can still sign in. This switch does not restrict existing users. Keep the beta small until email verification, recovery and abuse controls are in place.
-5. Deploy matching backend and frontend versions. In a separate browser session, have a member request Pro. Check **Plans → Manage access** as owner, verify their account ID in the database if necessary, then choose **Set Pro** or **Decline**. The member can refresh Plans to confirm. Use **Set Free** to revoke access. Grants persist until changed.
-6. To roll back, restore both previous deployments. No existing data needs to be removed. Older versions do not enforce these quotas.
-
+[Installation](#run-locally) · [User guide](JOB_SEARCH.md) · [Plans](#40-private-beta) · [Hosting](#deployment) · [Chrome helper](Assistant/README.md) · [Performance](JOB_SEARCH.md#measure-performance)
 
 ## Using the deployed app
 
@@ -64,96 +43,51 @@ node start-local.cjs --init --no-worker
 
 Use --init only when intentionally creating fresh local storage. For subsequent launches, see [Start the local stack](#start-the-local-stack). For hosted use, see [Scheduled delivery](#scheduled-delivery-on-render-without-redis). For quality checks see [Measure performance](JOB_SEARCH.md#measure-performance).
 
-## 🛠️ Tech Stack
+Open http://localhost:5173/register and create a local account. Check http://localhost:3001/health for a successful database connection. Try creating and moving a sample application before connecting any external service. If registration is closed, remove HIRETRACK_SIGNUPS=closed in your local backend environment and restart.
 
-- Frontend: React, Vite, Tailwind CSS, Recharts, Axios
-- Backend: Node.js, Express, MongoDB (Mongoose), JWT
-- Deploy: Vercel (frontend) + Render (backend)
+## Architecture
 
----
+| Component | Responsibility |
+| --- | --- |
+| [Frontend](Frontend/src) | React 18, Router, Vite and Tailwind render the dashboard. Axios handles API requests, hello-pangea handles drag and drop, Recharts renders metrics and PDF.js reads PDF text. |
+| [Backend](Backend) | Node, Express 5, Mongoose and MongoDB manage accounts, applications, discovery and delivery. bcrypt and JWT support login. Zod validates outreach inputs. |
+| [Job search](Backend/outreach/jobs.js) | Normalizes public openings, rotates sources and filters by skills, location and experience signals. |
+| [Delivery](Backend/outreach/worker.js) | Gmail API and Nodemailer handle sending. Use hosted checks or a BullMQ worker with Redis. |
+| [Plans](Backend/plans.js) | MongoDB counters enforce daily usage across manual and automatic scans. |
+| [Assistant](Assistant) | Optional browser extension with a separate candidate profile. |
 
-## 📁 Project Structure (high level)
+## 4.0 private beta
 
-```text
-HireTrack/
-├── Frontend/            # React app (Vite + Tailwind)
-├── Backend/             # Express API + Mongoose models
-└── README.md
-```
+Open **Plans** to see your account ID, remaining allowances and upgrade requests. Requests are reviewed manually. No checkout, price, paid subscription or new infrastructure is configured.
 
-Quick links:
+| Daily allowance | Free | Pro | Premium |
+|---|---:|---:|---:|
+| Job search batches | 4 | 16 | 48 |
+| AI units when enabled | 2 | 10 | 25 |
 
-- Frontend entry: [Frontend/src/main.jsx](Frontend/src/main.jsx)
-- Frontend routes: [Frontend/src/pages](Frontend/src/pages)
-- Backend entry: [Backend/index.js](Backend/index.js)
-- Backend routes: [Backend/routes](Backend/routes)
+A job scan rotates through up to 12 sources. Scheduled and manual scans share a counter. These are ceilings, not guaranteed scan frequencies. Saved lists survive downgrades. One AI unit is reserved per attempted contact draft, job fit comparison or application answer. Retries can make multiple provider calls. Usage resets at midnight India time. Changing plans keeps today's usage. Email limits are independent.
 
----
+### Owner setup
 
-## 🔌 API Endpoints (core)
+1. Test against a separate database with no live mailbox connected. Sign in to your own existing account. Copy its MongoDB users collection _id as 24 lowercase hex digits. Verify the account yourself because registration email addresses are unverified.
+2. Set `HIRETRACK_OWNER_ID` on the backend and any separate worker. Never expose server secrets in Vite. The owner gets Premium. Without this value nobody can approve upgrades and all unassigned accounts get Free.
+3. Leave `HIRETRACK_SHARED_AI=false`. Only the owner can use configured Gemini credentials. For zero provider calls remove the Gemini key from the environment. Quotas do not cap external costs. Keep provider billing disabled and monitor hosting, database and scheduler allowances.
+4. Set `HIRETRACK_SIGNUPS=closed` to stop new registrations. Unset means open. Existing accounts can still sign in. This switch does not restrict existing users. Keep the beta small until email verification, recovery and abuse controls are in place.
+5. Deploy matching backend and frontend versions. In a separate browser session, have a member request Pro. Check **Plans → Manage access** as owner, verify their account ID in the database if necessary, then choose **Set Pro** or **Decline**. The member can refresh Plans to confirm. Use **Set Free** to revoke access. Grants persist until changed.
+6. To roll back, restore both previous deployments. No existing data needs to be removed. Older versions do not enforce these quotas.
 
-Authentication:
 
-```
-POST /auth/signup
-POST /auth/signin
+## Deployment
 
-```
+| Setting | Render web service | Vercel project |
+| --- | --- | --- |
+| Branch | main | main |
+| Root | Backend | Frontend |
+| Build | npm ci | npm run build |
+| Runtime or output | node index.js | dist |
+| Check | GET /health and authenticated GET /account | Sign in, open Plans and reload /jobs |
 
-Applications:
-
-```
-GET    /applications
-POST   /applications
-PUT    /applications/:id
-DELETE /applications/:id
-PATCH  /applications/:id/status
-POST   /applications/:id/activity
-GET    /applications/meta/stats
-```
-
-See `Backend/routes` for implementation details.
-
----
-
-## 🧭 Development Notes
-
-- Create `.env` in `Backend` with the following:
-
-```env
-PORT=3001
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_jwt_secret
-CLIENT_URL=http://localhost:5173
-```
-
-- In `Frontend`, set `VITE_API_URL=http://localhost:3001` in a `.env` file for local dev.
-
-- Use Postman or a similar tool to exercise API endpoints while developing.
-
----
-
-## 🧪 Helpful Commands
-
-- Start backend: `cd Backend && npm run dev`
-- Start frontend: `cd Frontend && npm run dev`
-- Build frontend with `npm run build` inside Frontend.
-- Test backend with `npm test` inside Backend.
-
----
-
-## 👨‍💻 Author & Links
-
-**Abdul Hannan Dheriwala**
-
-- GitHub: https://github.com/abdulHannan22
-- LinkedIn: https://www.linkedin.com/in/abdulhannan-dheriwala-205506274/
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License.
+Use the existing Atlas database URI including the intended database name. Set CLIENT_URL to the exact frontend origin. Set VITE_API_URL to the HTTPS API origin before the frontend build. Never put private keys in VITE variables. For an upgrade, keep the original JWT and encryption secrets. Add the owner settings above before relying on administrative features. Without HIRETRACK_OWNER_ID, the owner also receives Free limits and shared AI defaults off.
 
 ## Start the local stack
 
@@ -177,7 +111,7 @@ From Backend run npm run doctor for connection tests without starting a mail wor
 
 Open **Outreach** after signing in. The tracker still works without Google, Redis or Gemini. Connect Gmail to send. Scheduled campaigns require approved drafts and enabled delivery. Manual previews can send to your own inbox while paused.
 
-### Local setup
+### Manual startup and provider setup
 
 Use Node 24 and MongoDB. Only the standalone worker requires Redis 7+ with a no-eviction policy. Run these commands from the repository root in separate terminals. For a new installation, copy Backend/.env.example to Backend/.env first. Preserve existing settings when upgrading. Use separate random values for JWT_SECRET and OUTREACH_KEY. Generate each with `openssl rand -base64 32`. Keep both private and share the same configuration between the API and worker.
 
@@ -197,7 +131,7 @@ For Gmail, enable the Gmail API in a Google Cloud project and configure the cons
 
 The app requests gmail.send and gmail.metadata. The latter is a restricted scope. Check [Google’s requirements](https://developers.google.com/workspace/gmail/api/auth/scopes) before publishing. Refresh tokens use AES-256-GCM with owner binding. Losing OUTREACH_KEY requires reconnecting. Disconnect removes the local grant. Revoke third-party access in Google Account settings to revoke at Google as well.
 
-Optional Gemini drafting and job fit require GEMINI_API_KEY and a supported GEMINI_MODEL identifier. Only the supplied pitch, role and company or the pasted comparison text go to Gemini. Review all claims before approval. CAREER_SOURCES is a JSON object of trusted company names and public HTTPS URLs. Include only pages you may fetch. Use final URLs since redirects and client-side rendering are unsupported. Treat all results as unverified.
+Optional Gemini drafting and job fit require GEMINI_API_KEY and a supported GEMINI_MODEL identifier. Depending on the action, Gemini receives candidate text, company and role, or job details, skills and a question. Review all claims before approval. CAREER_SOURCES is a JSON object of trusted company names and public HTTPS URLs. Include only pages you may fetch. Use final URLs since redirects and client-side rendering are unsupported. Treat all results as unverified.
 
 ### Running a campaign
 
@@ -281,3 +215,9 @@ Check the preview, add to your watchlist, choose fresher filtering and minimum s
 Public HTTPS sources are checked for JobPosting data, supported ATS links and a bounded sample of up to 12 same-site job detail links. JS-only pages, login walls and some custom boards need manual checks. Each scan may cover only part of a site. Matches require your selected skill count, role and location terms. Internship, fresher, seniority and graduation signals are estimates. Results need a refresh within 24 hours. Check location, eligibility and deadlines on the listing.
 
 Scans never submit. Review the official posting before using the Gmail action or Chrome helper. HireDoor and Rezifi are also supported by the helper when a compatible application form is present. Third-party redirects may require manual submission. Keep the helper updated using chrome://extensions → Reload after pulling code.
+
+
+## Maintainer
+
+[Abdul Hannan Dheriwala](https://github.com/abdulHannan22)
+
