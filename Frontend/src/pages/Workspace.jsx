@@ -217,6 +217,17 @@ export default function Workspace() {
               );
             })}
           </div>
+          <section className="shortcuts">
+            <h2>Quick actions</h2>
+            <div>
+              <Link to="/jobs">Find openings</Link>
+              <Link to="/outreach" state={{task:"import"}}>Import contacts</Link>
+              <Link to="/outreach" state={{task:"resume"}}>Upload résumé</Link>
+              <button onClick={()=>session("", "Referral")}>Track referral</button>
+              <button onClick={()=>session("", "Interview")}>Schedule interview</button>
+              <Link to="/board">View pipeline</Link>
+            </div>
+          </section>
           <div className="split">
             <section>
               <header>

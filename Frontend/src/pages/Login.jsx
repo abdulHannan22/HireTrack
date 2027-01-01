@@ -27,7 +27,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-gray-950 flex items-center justify-center px-4">
-      <div className="w-full max-w-sm">
+      <div className="w-full max-w-sm auth-panel">
         <h1 className="text-2xl font-semibold text-white mb-1">
           Hire<span className="text-emerald-400">Track</span>
         </h1>

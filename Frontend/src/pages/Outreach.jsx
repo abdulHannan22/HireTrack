@@ -62,7 +62,8 @@ export default function Outreach() {
   const [selected, select] = useState([]);
   const [limit, setLimit] = useState(100);
   const suggestedEmail = useLocation().state?.email;
-  const [pane, switchPane] = useState("Contacts");
+  const task = useLocation().state?.task;
+  const [pane, switchPane] = useState(task==="resume"?"Compose":"Contacts");
   const [q, search] = useState(
     () => new URLSearchParams(location.search).get("company") || "",
   );
@@ -295,7 +296,8 @@ export default function Outreach() {
             </button>
           ))}
         </div>
-        <div className="metrics">
+        <p role="note">{{Contacts:"Add or select recipients, then open Compose.",Compose:"Choose a résumé and draft your message. Review it below before approval.",Delivery:"Control Gmail, sending times and the queue.",Reports:"Compare campaign results and reply rates."}[pane]}</p>
+        <div className="metrics" hidden={pane==="Compose"}>
           {Object.entries(counts).map(([label, n]) => (
             <section key={label}>
               <p>{label}</p>
@@ -306,7 +308,7 @@ export default function Outreach() {
         <div role="status" className="notice">
           {busy ? "Working…" : notice}
         </div>
-        <section hidden={pane !== "Delivery" && !!account?.sender}>
+        <section hidden={pane !== "Delivery" && (!!account?.sender || pane!=="Contacts")}>
           <header>
             <div>
               <h2>{account?.sender || "Connect your Gmail"}</h2>
@@ -359,7 +361,7 @@ export default function Outreach() {
           </p>
         </section>
         <div className="panels">
-          <details open={!!suggestedEmail} hidden={pane !== "Contacts"}>
+          <details open={!!suggestedEmail || task==="import"} hidden={pane !== "Contacts"}>
             <summary>Add contacts</summary>
             <form onSubmit={submit((v) => post("/import", v))}>
               <label>
@@ -480,7 +482,7 @@ export default function Outreach() {
               </div>
             )}
           </details>
-          <details hidden={pane !== "Compose"}>
+          <details open={task==="resume"} hidden={pane !== "Compose"}>
             <summary>Résumés ({files.length})</summary>
             <form
               onSubmit={submit(async ({ label, file }) =>
