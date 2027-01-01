@@ -20,6 +20,8 @@ for (const dir of ["Backend", "Frontend"]) {
       shell: process.platform === "win32",
     });
 }
+// Capture the shell before Backend/services loads Backend/.env into process.env.
+const frontendEnv = { ...process.env };
 const { localPort, delay, doctor, required } = require("./Backend/services");
 function docker(...args) {
   return execFileSync("docker", args, {
@@ -116,8 +118,21 @@ async function main() {
     );
   await delay(800);
   await doctor(worker);
+  const port = Number(process.env.PORT || 3001);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw Error("Set PORT to a valid local API port.");
+  const api = "http://localhost:" + port;
+  const origin = "http://localhost:5173";
+  // This launcher always starts both services locally. Keep production URLs out.
+  for (const key of Object.keys(frontendEnv))
+    if (key.toUpperCase() === "VITE_API_URL") delete frontendEnv[key];
+  frontendEnv.VITE_API_URL = api;
+  console.log("Local API: " + api + " | Browser: " + origin);
   const start = (dir, ...args) => {
-    const child = spawn(process.execPath, args, { cwd: dir, stdio: "inherit" });
+    const env = dir === "Frontend"
+      ? frontendEnv
+      : { ...process.env, CLIENT_URL: origin };
+    const child = spawn(process.execPath, args, { cwd: dir, stdio: "inherit", env });
     children.push(child);
     child.on("exit", (code) => {
       if (code) stop(code);
@@ -129,6 +144,8 @@ async function main() {
     "node_modules/vite/bin/vite.js",
     "--host",
     "127.0.0.1",
+    "--port",
+    "5173",
     "--strictPort",
   );
   if (worker) start("Backend", "outreach/worker.js");
