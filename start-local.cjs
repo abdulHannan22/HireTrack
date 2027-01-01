@@ -131,7 +131,7 @@ async function main() {
   const start = (dir, ...args) => {
     const env = dir === "Frontend"
       ? frontendEnv
-      : { ...process.env, CLIENT_URL: origin };
+      : { ...process.env, CLIENT_URL: origin, HIRETRACK_LOCAL: localPort(required("MONGO_URI"), 27017) ? "true" : "false" };
     const child = spawn(process.execPath, args, { cwd: dir, stdio: "inherit", env });
     children.push(child);
     child.on("exit", (code) => {

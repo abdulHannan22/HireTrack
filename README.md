@@ -1,8 +1,8 @@
-# HireTrack 5.0 · Private beta
+# HireTrack 5.0 · Personal edition
 
 Track a job search from the first career-page scan to a confirmed application, recruiter reply and interview. Choose the résumé and review each submission. Discovery never applies on your behalf.
 
-[Installation](#run-locally) · [User guide](JOB_SEARCH.md) · [Plans](#40-private-beta) · [Hosting](#deployment) · [Chrome helper](Assistant/README.md) · [Performance](JOB_SEARCH.md#measure-performance)
+[Installation](#run-locally) · [User guide](JOB_SEARCH.md) · [Hosting](#deployment) · [Chrome helper](Assistant/README.md) · [Performance](JOB_SEARCH.md#measure-performance)
 
 ## The 5.0 workspace
 
@@ -54,7 +54,9 @@ node start-local.cjs --init --no-worker
 
 Use --init only when intentionally creating fresh local storage. For subsequent launches, see [Start the local stack](#start-the-local-stack). For hosted use, see [Scheduled delivery](#scheduled-delivery-on-render-without-redis). For quality checks see [Measure performance](JOB_SEARCH.md#measure-performance).
 
-Open http://localhost:5173/register and create a local account. Check http://localhost:3001/health for a successful database connection. Try creating and moving a sample application before connecting any external service. If registration is closed, remove HIRETRACK_SIGNUPS=closed in your local backend environment and restart.
+Open http://localhost:5173/register and create a local account. Check http://localhost:3001/health for a successful database connection. Try creating and moving a sample application before connecting any external service.
+
+The launcher enables registration and configured Gemini access for a loopback MongoDB and binds the local API to 127.0.0.1. No account upgrades or daily plan quotas apply. Keep HIRETRACK_LOCAL unset on hosted servers. HIRETRACK_SIGNUPS=closed still protects hosted registration. HIRETRACK_OWNER_ID controls private hosted Gemini access. Existing email delivery controls remain active.
 
 ## Architecture
 
@@ -64,28 +66,7 @@ Open http://localhost:5173/register and create a local account. Check http://loc
 | [Backend](Backend) | Node, Express 5, Mongoose and MongoDB manage accounts, applications, discovery and delivery. bcrypt and JWT support login. Zod validates outreach inputs. |
 | [Job search](Backend/outreach/jobs.js) | Normalizes public openings, rotates sources and filters by skills, location and experience signals. |
 | [Delivery](Backend/outreach/worker.js) | Gmail API and Nodemailer handle sending. Use hosted checks or a BullMQ worker with Redis. |
-| [Plans](Backend/plans.js) | MongoDB counters enforce daily usage across manual and automatic scans. |
 | [Assistant](Assistant) | Optional browser extension with a separate candidate profile. |
-
-## 4.0 private beta
-
-Open **Plans** to see your account ID, remaining allowances and upgrade requests. Requests are reviewed manually. No checkout, price, paid subscription or new infrastructure is configured.
-
-| Daily allowance | Free | Pro | Premium |
-|---|---:|---:|---:|
-| Job search batches | 4 | 16 | 48 |
-| AI units when enabled | 2 | 10 | 25 |
-
-A job scan rotates through up to 12 sources. Scheduled and manual scans share a counter. These are ceilings, not guaranteed scan frequencies. Saved lists survive downgrades. One AI unit is reserved per attempted contact draft, job fit comparison or application answer. Retries can make multiple provider calls. Usage resets at midnight India time. Changing plans keeps today's usage. Email limits are independent.
-
-### Owner setup
-
-1. Test against a separate database with no live mailbox connected. Sign in to your own existing account. Copy its MongoDB users collection _id as 24 lowercase hex digits. Verify the account yourself because registration email addresses are unverified.
-2. Set `HIRETRACK_OWNER_ID` on the backend and any separate worker. Never expose server secrets in Vite. The owner gets Premium. Without this value nobody can approve upgrades and all unassigned accounts get Free.
-3. Leave `HIRETRACK_SHARED_AI=false`. Only the owner can use configured Gemini credentials. For zero provider calls remove the Gemini key from the environment. Quotas do not cap external costs. Keep provider billing disabled and monitor hosting, database and scheduler allowances.
-4. Set `HIRETRACK_SIGNUPS=closed` to stop new registrations. Unset means open. Existing accounts can still sign in. This switch does not restrict existing users. Keep the beta small until email verification, recovery and abuse controls are in place.
-5. Deploy matching backend and frontend versions. In a separate browser session, have a member request Pro. Check **Plans → Manage access** as owner, verify their account ID in the database if necessary, then choose **Set Pro** or **Decline**. The member can refresh Plans to confirm. Use **Set Free** to revoke access. Grants persist until changed.
-6. To roll back, restore both previous deployments. No existing data needs to be removed. Older versions do not enforce these quotas.
 
 
 ## Deployment
@@ -96,9 +77,9 @@ A job scan rotates through up to 12 sources. Scheduled and manual scans share a 
 | Root | Backend | Frontend |
 | Build | npm ci | npm run build |
 | Runtime or output | node index.js | dist |
-| Check | GET /health and authenticated GET /account | Sign in, open Plans and reload /jobs |
+| Check | GET /health and authenticated GET /workspace | Sign in, open Home and reload /jobs |
 
-Use the existing Atlas database URI including the intended database name. Set CLIENT_URL to the exact frontend origin. Set VITE_API_URL to the HTTPS API origin before the frontend build. Never put private keys in VITE variables. For an upgrade, keep the original JWT and encryption secrets. Add the owner settings above before relying on administrative features. Without HIRETRACK_OWNER_ID, the owner also receives Free limits and shared AI defaults off.
+Use the existing Atlas database URI including the intended database name. Set CLIENT_URL to the exact frontend origin. Set VITE_API_URL to the HTTPS API origin before the frontend build. Never put private keys in VITE variables. For an upgrade, keep the original JWT and encryption secrets.
 
 ## Start the local stack
 

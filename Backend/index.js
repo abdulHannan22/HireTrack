@@ -24,7 +24,6 @@ app.get("/health", (_, res) =>
 app.get("/", (req, res) => res.json({ message: "HireTrack API is running" }));
 
 app.use("/auth", authRoutes);
-app.use("/account", require("./plans").router);
 app.use("/workspace", require("./workspace").router);
 app.use("/applications", applicationRoutes);
 
@@ -52,7 +51,7 @@ async function start() {
     }
   }, 15000).unref();
   app
-    .listen(PORT, () =>
+    .listen(PORT, process.env.HIRETRACK_LOCAL === "true" ? "127.0.0.1" : undefined, () =>
       console.log("MongoDB connected. API listening on port " + PORT),
     )
     .on("error", (err) => {

@@ -1,3 +1,4 @@
+const { canUseAI } = require("./access");
 const { Schema, model } = require("mongoose");
 const { z } = require("zod");
 const { Account, Lead, CV } = require("./models");
@@ -193,14 +194,6 @@ async function scan(owner, manual = false, loader = load) {
     { returnDocument: "after" },
   );
   if (!a) return "No boards available or a scan just ran. Wait 90 seconds.";
-  const blocked = await require("../plans").reserve(owner, "scans");
-  if (blocked) {
-    await Account.updateOne(
-      { owner, scanAfter: a.scanAfter },
-      { $set: { scanAt: now, scanSummary: blocked } },
-    );
-    return blocked;
-  }
   const p = a.search,
     boards = p.boards,
     start = (a.scanCursor || 0) % boards.length;
@@ -365,12 +358,7 @@ router.post("/:id", async (req, res) => {
   }
   if (action === "answer") {
     const question = line.min(1).parse(req.body.question);
-    const blocked = await require("../plans").reserve(owner, "ai");
-    if (blocked)
-      return res.json({
-        answer: p.pitch || "Add verified profile details first.",
-        message: blocked,
-      });
+    if (!canUseAI(owner)) return res.json({answer: p.pitch || "Add verified profile details first.", message: "Gemini unavailable. Using your saved introduction."});
     try {
       return res.json({
         answer: await generate(

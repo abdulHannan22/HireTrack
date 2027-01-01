@@ -1,3 +1,4 @@
+const { canUseAI } = require("./access");
 const express = require("express");
 const { z } = require("zod");
 const crypto = require("node:crypto");
@@ -35,7 +36,7 @@ router.get("/", async (req, res) => {
     files,
     leads,
     sources: Object.keys(sources()),
-    ai: require("../plans").aiEnabled(owner),
+    ai: canUseAI(owner),
   });
 });
 router.use("/jobs", require("./jobs").router);
@@ -144,8 +145,7 @@ router.post("/watch", async (req, res) => {
 });
 router.post("/match", async (req, res) => {
   const data = z.object({ pitch: text, job: text }).parse(req.body);
-  const blocked = await require("../plans").reserve(req.userId, "ai");
-  if (blocked) return res.status(429).json({ message: blocked });
+  if (!canUseAI(req.userId)) return res.status(403).json({message:"Gemini is not enabled."});
   const answer = await generate(
     data,
     "Compare the candidate pitch to the job description. Give a short fit assessment, matching skills, gaps and one next step. Never invent facts.",
@@ -298,17 +298,7 @@ router.post("/draft", async (req, res) => {
     _id: { $in: s.ids },
     status: { $in: ["new", "draft"] },
   });
-  if (s.ai && leads.length) {
-    const blocked = await require("../plans").reserve(
-      owner,
-      "ai",
-      leads.length,
-    );
-    if (blocked)
-      return res
-        .status(429)
-        .json({ message: blocked + " Turn off AI to draft without it." });
-  }
+  if (s.ai && !canUseAI(owner)) return res.status(403).json({message:"Gemini is unavailable. Uncheck AI to use a template."});
   if (s.ai && s.research) {
     const {researchFor,key}=require("../workspace");
     const facts=await researchFor(owner,leads);

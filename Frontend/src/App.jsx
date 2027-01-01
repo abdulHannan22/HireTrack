@@ -1,5 +1,4 @@
 import Workspace from "./pages/Workspace";
-import Plans from "./pages/Plans";
 import Discover from "./pages/Discover";
 import Outreach from "./pages/Outreach";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
@@ -31,7 +30,6 @@ export default function App() {
         <Routes>
           <Route path="/home" element={<ProtectedRoute><Layout><Workspace /></Layout></ProtectedRoute>} />
           <Route path="/jobs" element={<ProtectedRoute><Layout><Discover /></Layout></ProtectedRoute>} />
-          <Route path="/account" element={<ProtectedRoute><Layout><Plans /></Layout></ProtectedRoute>} />
           <Route path="/outreach" element={<ProtectedRoute><Layout><Outreach /></Layout></ProtectedRoute>} />
           {/* Public routes */}
           <Route path="/login" element={<Login />} />

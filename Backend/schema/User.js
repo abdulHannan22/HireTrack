@@ -2,10 +2,6 @@ const mongoose = require("mongoose");
 
 const userSchema = new mongoose.Schema(
   {
-    plan: { type: String, enum: ["Free", "Pro", "Premium"], default: "Free" },
-    requestedPlan: { type: String, enum: ["Pro", "Premium"] },
-    requestedAt: Date,
-    planChangedAt: Date,
     firstname: {
       type: String,
       required: [true, "First name is required"],
